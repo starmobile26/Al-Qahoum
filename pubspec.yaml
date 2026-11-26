@@ -1,0 +1,86 @@
+name: myapp
+description: "A new Flutter project."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  flutter_localizations:
+    sdk: flutter
+
+  cupertino_icons: ^1.0.8
+
+  # Path & storage
+  path: ^1.9.1
+  shared_preferences: ^2.5.5
+
+  # State management
+  provider: ^6.1.5
+
+  # PDF & printing & sharing
+  pdf: ^3.10.1
+  printing: ^5.10.0
+  share_plus: ^10.1.4
+
+  # Network
+  http: ^0.13.6
+
+  # Contacts & Biometrics
+  flutter_contacts: ^2.5.0
+  local_auth: ^2.3.0
+
+  # Utils & UI
+  intl: ^0.20.2
+  url_launcher: ^6.3.3
+  audioplayers: ^6.8.1
+  lottie: ^3.0.0
+  qr_flutter: ^4.1.0
+  mobile_scanner: ^7.4.2
+
+  # Firebase account and balance data
+  firebase_core: ^3.15.2
+  firebase_auth: ^5.6.2
+  cloud_firestore: ^5.6.12
+  firebase_messaging: ^15.2.4
+  device_info_plus: ^12.4.0
+  permission_handler: 11.3.1
+  flutter_local_notifications: 17.2.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.13.1
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/images/
+    - assets/fonts/
+    - assets/audio/
+    - photo/
+
+  fonts:
+    - family: Almarai
+      fonts:
+        - asset: assets/fonts/Almarai-Light.ttf
+          weight: 300
+        - asset: assets/fonts/Almarai-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Almarai-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Almarai-ExtraBold.ttf
+          weight: 800
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/images/logo.jpg"

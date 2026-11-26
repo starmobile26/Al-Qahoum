@@ -1,0 +1,9 @@
+{
+  "IDX.agenticWorkspace": true,
+  "java.configuration.updateBuildConfiguration": "interactive",
+  "files.exclude": {
+    "**/build": true,
+    "**/.dart_tool": true
+  },
+  "cmake.sourceDirectory": "H:/AlQahoum/windows"
+}

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "755472819040",
+    "project_id": "al-qahoum",
+    "storage_bucket": "al-qahoum.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:755472819040:android:2d93e49798b60344117405",
+        "android_client_info": {
+          "package_name": "com.alqahoom.payment"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDGni5MZHZTzmenWIL5qJQf-eJym86l6ec"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
