@@ -395,7 +395,7 @@ class TelecomApiService {
       'mobile': mobile.trim(),
       'transid': finalTid,
     };
-    if (service == 'yemen') {
+    if (service == 'yemen' || service == 'yemen_north') {
       payload['action'] = 'billoffer';
       final offCode = (packageid != null && packageid.isNotEmpty)
           ? packageid

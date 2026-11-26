@@ -271,6 +271,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
   bool _showSolfaAlertPopup = false;
   bool _solfaPopupHasSolfa = false;
   int _solfaAlertPopupKey = 0;
+  bool _isNorthGate = false;
+  String _northGatePhone = '';
 
   void _triggerSolfaAlertPopup({required bool hasSolfa}) {
     if (!mounted) return;
@@ -452,6 +454,17 @@ class _RechargeScreenState extends State<RechargeScreen> {
       }
     } else {
       _hasShownInvalidPhoneDialog = false;
+    }
+
+    final clean = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+    final isYmNorthEligible = detected == NetworkType.yemenMobile &&
+        clean.length == 9 &&
+        (clean.startsWith('77') || clean.startsWith('78'));
+    if (!isYmNorthEligible || clean != _northGatePhone) {
+      if (_isNorthGate || _northGatePhone.isNotEmpty) {
+        _isNorthGate = false;
+        _northGatePhone = '';
+      }
     }
 
     if (detected != _currentType) {
@@ -1811,10 +1824,11 @@ class _RechargeScreenState extends State<RechargeScreen> {
   String _determineRateServiceKey({
     required String serviceName,
     required String categoryName,
+    bool useNorthGate = false,
   }) {
     switch (_currentType) {
       case NetworkType.yemenMobile:
-        return 'yemen_mobile';
+        return useNorthGate ? 'yemen_mobile_north' : 'yemen_mobile';
 
       case NetworkType.you:
         if (categoryName.contains('الموحد') ||
@@ -1904,9 +1918,21 @@ class _RechargeScreenState extends State<RechargeScreen> {
         ? (double.tryParse(_queryYmSolfa!.replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0.0)
         : 0.0;
 
+    final cleanPhoneDigits = phone.replaceAll(RegExp(r'\D'), '');
+    final bool useNorthGate = _currentType == NetworkType.yemenMobile &&
+        _isNorthGate &&
+        cleanPhoneDigits.length == 9 &&
+        (cleanPhoneDigits.startsWith('77') || cleanPhoneDigits.startsWith('78')) &&
+        cleanPhoneDigits == _northGatePhone;
+    final effectiveServiceName =
+        useNorthGate ? 'يمن موبايل (بوابة الشمال)' : serviceName;
+    final effectiveServiceOverride =
+        useNorthGate ? 'yemen_north' : serviceOverride;
+
     final serviceKey = _determineRateServiceKey(
       serviceName: serviceName,
       categoryName: categoryName,
+      useNorthGate: useNorthGate,
     );
     final rate = AppConfigService.instance.getRateForService(serviceKey: serviceKey);
     final rateDisplay = AppConfigService.instance.formatRateDisplay(rate);
@@ -1930,7 +1956,7 @@ class _RechargeScreenState extends State<RechargeScreen> {
         rateDisplay: rateDisplay,
         finalCalculatedAmount: calculatedBase,
         solfaAmount: solfaNum > 0 ? solfaNum : null,
-        serviceName: serviceName,
+        serviceName: effectiveServiceName,
         categoryName: categoryName,
         phone: phone,
         onCancel: () {
@@ -1947,12 +1973,12 @@ class _RechargeScreenState extends State<RechargeScreen> {
           SystemChannels.textInput.invokeMethod('TextInput.hide');
           Navigator.of(sheetContext).pop();
           await _executeYemenMobilePayment(
-            serviceName: serviceName,
+            serviceName: effectiveServiceName,
             categoryName: categoryName,
             phone: phone,
             amount: totalPaymentAmount,
             baseAmount: amount,
-            serviceOverride: serviceOverride,
+            serviceOverride: effectiveServiceOverride,
             israsid: israsid,
             offerid: offerid,
             packageid: packageid,
@@ -2023,8 +2049,10 @@ class _RechargeScreenState extends State<RechargeScreen> {
     final transid = TelecomApiService.generateTransId();
     final opDigits = (10000000 + Random().nextInt(90000000)).toString();
 
-    final opName = switch (_cfg.type) {
-      NetworkType.yemenMobile => 'تسديد يمن موبايل',
+    final opName = targetService == 'yemen_north'
+        ? 'تسديد يمن موبايل (بوابة الشمال)'
+        : switch (_cfg.type) {
+            NetworkType.yemenMobile => 'تسديد يمن موبايل',
       NetworkType.you => 'تسديد يو',
       NetworkType.sabafon => 'تسديد سبافون',
       NetworkType.wai => 'تسديد واي',
@@ -2071,7 +2099,7 @@ class _RechargeScreenState extends State<RechargeScreen> {
           'operationType': opName,
           'itemType': itemCategory,
           'category': categoryName,
-          'network': _cfg.title,
+          'network': targetService == 'yemen_north' ? 'يمن موبايل (بوابة الشمال)' : _cfg.title,
           'service': targetService,
           'transid': transid,
           'status': 'pending',
@@ -2653,7 +2681,12 @@ class _RechargeScreenState extends State<RechargeScreen> {
                   ),
                 ],
               ),
-              padding: const EdgeInsets.all(12),
+              padding: EdgeInsets.fromLTRB(
+                12,
+                12,
+                12,
+                _isCompleteYemenMobile ? 6 : 12,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -2743,6 +2776,18 @@ class _RechargeScreenState extends State<RechargeScreen> {
                                   ),
                                 ),
                               ),
+                              if (_phoneCtrl.text.isNotEmpty)
+                                GestureDetector(
+                                  onTap: () => setState(() => _phoneCtrl.clear()),
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(left: 4),
+                                    child: Icon(
+                                      Icons.cancel,
+                                      color: _c,
+                                      size: 20,
+                                    ),
+                                  ),
+                                ),
                               const SizedBox(width: 6),
                             ],
                           ),
@@ -2759,6 +2804,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
                       _phoneCtrl.text.isNotEmpty &&
                       _phoneCtrl.text.length < 9)
                     _buildSuggestedNumbersTray(),
+
+                  _buildNorthGateToggle(),
                 ],
               ),
             ),
@@ -2780,6 +2827,121 @@ class _RechargeScreenState extends State<RechargeScreen> {
             ),
           ),
       ],
+    );
+  }
+
+  bool get _isCompleteYemenMobile {
+    final cleanDigits = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+    return _currentType == NetworkType.yemenMobile &&
+        cleanDigits.length == 9 &&
+        (cleanDigits.startsWith('77') || cleanDigits.startsWith('78'));
+  }
+
+  Widget _buildNorthGateToggle() {
+    final showNorthGate = _isCompleteYemenMobile;
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(end: showNorthGate ? 1.0 : 0.0),
+      duration: const Duration(milliseconds: 340),
+      curve: Curves.easeOutCubic,
+      builder: (context, value, child) {
+        if (value <= 0.01) {
+          return const SizedBox.shrink();
+        }
+        return ClipRect(
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            heightFactor: value.clamp(0.0, 1.0),
+            child: Opacity(
+              opacity: value.clamp(0.0, 1.0),
+              child: child,
+            ),
+          ),
+        );
+      },
+      child: Padding(
+        padding: const EdgeInsets.only(top: 7),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: GestureDetector(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              setState(() {
+                _isNorthGate = !_isNorthGate;
+                _northGatePhone = _isNorthGate
+                    ? _phoneCtrl.text.replaceAll(RegExp(r'\D'), '')
+                    : '';
+              });
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFF1F5F9), width: 0.8),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.06),
+                    blurRadius: 12,
+                    spreadRadius: 0,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                textDirection: TextDirection.rtl,
+                children: [
+                  Text(
+                    'بوابة الشمال',
+                    style: StarTheme.font(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: _c,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeInOut,
+                    width: 46,
+                    height: 30,
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: _isNorthGate
+                          ? const Color(0xFF1DB954)
+                          : const Color(0xFFCBD5E1),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: AnimatedAlign(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeInOut,
+                      alignment: _isNorthGate
+                          ? Alignment.centerLeft
+                          : Alignment.centerRight,
+                      child: Container(
+                        width: 24,
+                        height: 24,
+                        decoration: const BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black26,
+                              blurRadius: 2,
+                              offset: Offset(0, 1),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
