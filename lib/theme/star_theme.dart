@@ -4,15 +4,15 @@ import 'package:flutter/services.dart';
 class StarTheme {
   StarTheme._();
 
-  static const Color primaryBerry = Color(0xFFB20443);
+  static const Color primaryBerry = Color(0xFFA91919);
   static const Color primaryBlue = Color(
-      0xFFB20443); // alias to preserve compatibility across existing screens
+      0xFFA91919); // alias to preserve compatibility across existing screens
   static const Color primaryLight = Color.fromARGB(255, 238, 238, 238);
   static const Color primaryLighter = Color.fromARGB(255, 244, 244, 244);
-  static const Color primaryDark = Color(0xFF7A002C);
-  static const Color primaryDeep = Color(0xFF52001D);
-  static const Color accentRose = Color(0xFFFF4D88);
-  static const Color accentCyan = Color(0xFFFF4D88);
+  static const Color primaryDark = Color(0xFF7D1111);
+  static const Color primaryDeep = Color(0xFF520A0A);
+  static const Color accentRose = Color(0xFFC93B3B);
+  static const Color accentCyan = Color(0xFFC93B3B);
   static const Color scaffoldLightBg = Color.fromARGB(255, 249, 246, 255);
   static const Color scaffoldEndBg = Color.fromARGB(255, 252, 252, 255);
   static const Color textDark = Color(0xFF0F172A);
@@ -38,10 +38,10 @@ class StarTheme {
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
     colors: [
-      Color(0xFFD4145A), // lighter vibrant berry
-      Color(0xFFB20443), // exact requested color
-      Color(0xFF8A0033), // deep rich crimson
-      Color(0xFF52001D), // luxury deep wine
+      Color(0xFFC42D2D), // softer lighter red
+      Color(0xFFA91919), // exact requested color
+      Color(0xFF7D1111), // deep rich red
+      Color(0xFF520A0A), // luxury deep maroon
     ],
     stops: [0.0, 0.3, 0.7, 1.0],
   );
@@ -50,9 +50,9 @@ class StarTheme {
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: [
-      Color(0xFFD4145A),
-      Color(0xFFB20443),
-      Color(0xFF7A002C),
+      Color(0xFFC42D2D),
+      Color(0xFFA91919),
+      Color(0xFF7D1111),
     ],
   );
 

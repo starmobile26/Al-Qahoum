@@ -65,7 +65,7 @@ class AdenNetTabView extends StatelessWidget {
                       GridView.builder(
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
-                        itemCount: kAdenNetOffers.length,
+                        itemCount: getDynamicAdenNetOffers().length,
                         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: 3,
                           crossAxisSpacing: 10,
@@ -73,7 +73,7 @@ class AdenNetTabView extends StatelessWidget {
                           childAspectRatio: 0.72,
                         ),
                         itemBuilder: (_, i) {
-                          final pkg = kAdenNetOffers[i];
+                          final pkg = getDynamicAdenNetOffers()[i];
                           return FouriPopUpCard(
                             key: ValueKey('aden_net_offer_${animKey}_$i'),
                             index: i,

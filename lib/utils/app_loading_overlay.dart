@@ -4,13 +4,39 @@ import 'package:flutter/material.dart';
 import 'package:lottie/lottie.dart';
 import 'package:myapp/utils/app_navigator.dart';
 
+class _LoadingBackBlocker with WidgetsBindingObserver {
+  @override
+  Future<bool> didPopRoute() async {
+    return AppLoadingOverlay.isShowing;
+  }
+}
+
 class AppLoadingOverlay {
   AppLoadingOverlay._();
 
   static OverlayEntry? _currentEntry;
   static Timer? _safetyTimer;
+  static _LoadingBackBlocker? _backBlocker;
+  static final ValueNotifier<bool> isShowingNotifier = ValueNotifier<bool>(false);
 
   static bool get isShowing => _currentEntry != null;
+
+  static Widget wrapPopScope({
+    required Widget child,
+    bool Function()? extraBlocked,
+  }) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: isShowingNotifier,
+      builder: (context, isShowing, c) {
+        final blocked = isShowing || (extraBlocked?.call() ?? false);
+        return PopScope(
+          canPop: !blocked,
+          child: c!,
+        );
+      },
+      child: child,
+    );
+  }
 
   static void show(
     BuildContext context, {
@@ -26,11 +52,15 @@ class AppLoadingOverlay {
 
     if (overlayState == null) return;
 
+    _backBlocker ??= _LoadingBackBlocker();
+    WidgetsBinding.instance.addObserver(_backBlocker!);
+
     final entry = OverlayEntry(
       builder: (overlayContext) => _LoadingOverlayContent(message: message),
     );
 
     _currentEntry = entry;
+    isShowingNotifier.value = true;
     overlayState.insert(entry);
 
     _safetyTimer = Timer(const Duration(seconds: 60), () {
@@ -41,6 +71,11 @@ class AppLoadingOverlay {
   static void hide([BuildContext? context]) {
     _safetyTimer?.cancel();
     _safetyTimer = null;
+    isShowingNotifier.value = false;
+
+    if (_backBlocker != null) {
+      WidgetsBinding.instance.removeObserver(_backBlocker!);
+    }
 
     if (_currentEntry != null) {
       try {

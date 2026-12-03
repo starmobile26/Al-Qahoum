@@ -283,7 +283,7 @@ class _InternetAndTelephoneTabViewState
   Widget _buildEmenNetTab(BuildContext context) {
     final cleanPhone = widget.phoneNumber.replaceAll(RegExp(r'[^0-9]'), '');
     final bool isPhoneComplete =
-        cleanPhone.length >= 8 && cleanPhone.startsWith('05');
+        cleanPhone.length >= 8 && RegExp(r'^0[0-9]').hasMatch(cleanPhone);
 
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
@@ -359,19 +359,9 @@ class _InternetAndTelephoneTabViewState
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                             child: Row(
                               children: [
-                                if (widget.amountController.text.isNotEmpty)
-                                  GestureDetector(
-                                    onTap: () {
-                                      setState(() {
-                                        widget.amountController.clear();
-                                      });
-                                    },
-                                    child: const Icon(
-                                      Icons.cancel,
-                                      color: Color(0xFFD32F2F),
-                                      size: 20,
-                                    ),
-                                  ),
+                                Icon(Icons.monetization_on_outlined,
+                                    color: widget.primaryColor, size: 22),
+                                const SizedBox(width: 8),
                                 Expanded(
                                   child: TextField(
                                     controller: widget.amountController,
@@ -397,8 +387,20 @@ class _InternetAndTelephoneTabViewState
                                   ),
                                 ),
                                 const SizedBox(width: 8),
-                                Icon(Icons.monetization_on_outlined,
-                                    color: widget.primaryColor, size: 22),
+                                GestureDetector(
+                                  onTap: () {
+                                    if (widget.amountController.text.isNotEmpty) {
+                                      setState(() {
+                                        widget.amountController.clear();
+                                      });
+                                    }
+                                  },
+                                  child: const Icon(
+                                    Icons.cancel,
+                                    color: Color(0xFFD32F2F),
+                                    size: 20,
+                                  ),
+                                ),
                               ],
                             ),
                           ),
@@ -494,10 +496,10 @@ class _InternetAndTelephoneTabViewState
                     ListView.separated(
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
-                      itemCount: kInternetPackageCategories.length,
+                      itemCount: getDynamicInternetPackageCategories().length,
                       separatorBuilder: (_, __) => const SizedBox(height: 12),
                       itemBuilder: (context, catIdx) {
-                        final cat = kInternetPackageCategories[catIdx];
+                        final cat = getDynamicInternetPackageCategories()[catIdx];
                         final bool isExpanded =
                             _expandedInternetCategoryIndex == catIdx;
 
@@ -737,7 +739,7 @@ class _InternetAndTelephoneTabViewState
   Widget _buildHatifTab(BuildContext context) {
     final cleanPhone = widget.phoneNumber.replaceAll(RegExp(r'[^0-9]'), '');
     final bool isPhoneComplete =
-        cleanPhone.length >= 8 && cleanPhone.startsWith('05');
+        cleanPhone.length >= 8 && RegExp(r'^0[0-9]').hasMatch(cleanPhone);
 
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
@@ -817,19 +819,9 @@ class _InternetAndTelephoneTabViewState
                                   const EdgeInsets.symmetric(horizontal: 12),
                               child: Row(
                                 children: [
-                                  if (widget.amountController.text.isNotEmpty)
-                                    GestureDetector(
-                                      onTap: () {
-                                        setState(() {
-                                          widget.amountController.clear();
-                                        });
-                                      },
-                                      child: const Icon(
-                                        Icons.cancel,
-                                        color: Color(0xFFD32F2F),
-                                        size: 20,
-                                      ),
-                                    ),
+                                  const Icon(Icons.monetization_on_outlined,
+                                      color: Color(0xFFF18312), size: 22),
+                                  const SizedBox(width: 8),
                                   Expanded(
                                     child: TextField(
                                       controller: widget.amountController,
@@ -855,8 +847,20 @@ class _InternetAndTelephoneTabViewState
                                     ),
                                   ),
                                   const SizedBox(width: 8),
-                                  const Icon(Icons.monetization_on_outlined,
-                                      color: Color(0xFFF18312), size: 22),
+                                  GestureDetector(
+                                    onTap: () {
+                                      if (widget.amountController.text.isNotEmpty) {
+                                        setState(() {
+                                          widget.amountController.clear();
+                                        });
+                                      }
+                                    },
+                                    child: const Icon(
+                                      Icons.cancel,
+                                      color: Color(0xFFD32F2F),
+                                      size: 20,
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),

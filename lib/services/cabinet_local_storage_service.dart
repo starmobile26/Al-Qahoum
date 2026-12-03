@@ -26,7 +26,8 @@ class CabinetFavoriteItem {
 
   factory CabinetFavoriteItem.fromJson(Map<String, dynamic> json) =>
       CabinetFavoriteItem(
-        id: json['id'] as String? ?? DateTime.now().millisecondsSinceEpoch.toString(),
+        id: json['id'] as String? ??
+            DateTime.now().millisecondsSinceEpoch.toString(),
         name: json['name'] as String? ?? '',
         phone: json['phone'] as String? ?? '',
         isPinned: json['isPinned'] as bool? ?? false,
@@ -58,6 +59,7 @@ class CabinetSettings {
   final bool suggestedNumbers;
   final bool lastTransaction;
   final bool priceAlert;
+  final double priceAlertLimit;
   final bool showBalance;
 
   const CabinetSettings({
@@ -65,7 +67,8 @@ class CabinetSettings {
     this.rechargeAlerts = true,
     this.suggestedNumbers = true,
     this.lastTransaction = true,
-    this.priceAlert = true,
+    this.priceAlert = false,
+    this.priceAlertLimit = 0,
     this.showBalance = true,
   });
 
@@ -75,6 +78,7 @@ class CabinetSettings {
         'suggestedNumbers': suggestedNumbers,
         'lastTransaction': lastTransaction,
         'priceAlert': priceAlert,
+        'priceAlertLimit': priceAlertLimit,
         'showBalance': showBalance,
       };
 
@@ -84,7 +88,8 @@ class CabinetSettings {
         rechargeAlerts: json['rechargeAlerts'] as bool? ?? true,
         suggestedNumbers: json['suggestedNumbers'] as bool? ?? true,
         lastTransaction: json['lastTransaction'] as bool? ?? true,
-        priceAlert: json['priceAlert'] as bool? ?? true,
+        priceAlert: json['priceAlert'] as bool? ?? false,
+        priceAlertLimit: (json['priceAlertLimit'] as num?)?.toDouble() ?? 0,
         showBalance: json['showBalance'] as bool? ?? true,
       );
 
@@ -94,6 +99,7 @@ class CabinetSettings {
     bool? suggestedNumbers,
     bool? lastTransaction,
     bool? priceAlert,
+    double? priceAlertLimit,
     bool? showBalance,
   }) {
     return CabinetSettings(
@@ -102,6 +108,7 @@ class CabinetSettings {
       suggestedNumbers: suggestedNumbers ?? this.suggestedNumbers,
       lastTransaction: lastTransaction ?? this.lastTransaction,
       priceAlert: priceAlert ?? this.priceAlert,
+      priceAlertLimit: priceAlertLimit ?? this.priceAlertLimit,
       showBalance: showBalance ?? this.showBalance,
     );
   }
@@ -115,13 +122,17 @@ class CabinetLocalStorageService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final listJson = prefs.getStringList(_favoritesKey) ?? [];
-      final items = listJson.map((e) {
-        try {
-          return CabinetFavoriteItem.fromJson(jsonDecode(e) as Map<String, dynamic>);
-        } catch (_) {
-          return null;
-        }
-      }).whereType<CabinetFavoriteItem>().toList();
+      final items = listJson
+          .map((e) {
+            try {
+              return CabinetFavoriteItem.fromJson(
+                  jsonDecode(e) as Map<String, dynamic>);
+            } catch (_) {
+              return null;
+            }
+          })
+          .whereType<CabinetFavoriteItem>()
+          .toList();
 
       items.sort((a, b) {
         if (a.isPinned && !b.isPinned) return -1;
@@ -147,7 +158,8 @@ class CabinetLocalStorageService {
         currentList.insert(0, item);
       }
 
-      final stringList = currentList.map((e) => jsonEncode(e.toJson())).toList();
+      final stringList =
+          currentList.map((e) => jsonEncode(e.toJson())).toList();
       await prefs.setStringList(_favoritesKey, stringList);
     } catch (e) {
       // ignore
@@ -159,7 +171,8 @@ class CabinetLocalStorageService {
       final prefs = await SharedPreferences.getInstance();
       final currentList = await getFavorites();
       currentList.removeWhere((e) => e.id == id);
-      final stringList = currentList.map((e) => jsonEncode(e.toJson())).toList();
+      final stringList =
+          currentList.map((e) => jsonEncode(e.toJson())).toList();
       await prefs.setStringList(_favoritesKey, stringList);
     } catch (e) {
       // ignore
@@ -171,7 +184,8 @@ class CabinetLocalStorageService {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_settingsKey);
       if (raw != null) {
-        return CabinetSettings.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+        return CabinetSettings.fromJson(
+            jsonDecode(raw) as Map<String, dynamic>);
       }
       return const CabinetSettings();
     } catch (e) {

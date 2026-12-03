@@ -28,8 +28,8 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
           (1000 + (DateTime.now().millisecondsSinceEpoch % 9000));
 
       final androidDetails = AndroidNotificationDetails(
-        'alqahoum_notifications_channel',
-        'إشعارات القحوم موبايل',
+        'wefaq_notifications_channel',
+        'إشعارات وفاق موبايل',
         channelDescription: 'إشعارات العمليات والتنبيهات الأمنية',
         importance: Importance.max,
         priority: Priority.max,
@@ -123,8 +123,8 @@ class NotificationService {
                 AndroidFlutterLocalNotificationsPlugin>();
         if (androidPlugin != null) {
           const channel = AndroidNotificationChannel(
-            'alqahoum_notifications_channel',
-            'إشعارات القحوم موبايل',
+            'wefaq_notifications_channel',
+            'إشعارات وفاق موبايل',
             description: 'إشعارات العمليات والتنبيهات الأمنية',
             importance: Importance.max,
             playSound: true,
@@ -223,8 +223,8 @@ class NotificationService {
       await initLocalNotifications();
 
       final androidDetails = AndroidNotificationDetails(
-        'alqahoum_notifications_channel',
-        'إشعارات القحوم موبايل',
+        'wefaq_notifications_channel',
+        'إشعارات وفاق موبايل',
         channelDescription: 'إشعارات العمليات والتنبيهات الأمنية',
         importance: Importance.max,
         priority: Priority.max,

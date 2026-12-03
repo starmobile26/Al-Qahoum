@@ -5,10 +5,12 @@ import 'package:url_launcher/url_launcher.dart';
 
 class ForceUpdateScreen extends StatelessWidget {
   final AppUpdateResult updateInfo;
+  final VoidCallback? onClose;
 
   const ForceUpdateScreen({
     super.key,
     required this.updateInfo,
+    this.onClose,
   });
 
   Future<void> _openStore(BuildContext context) async {
@@ -40,7 +42,7 @@ class ForceUpdateScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: false,
+      canPop: !updateInfo.isForceUpdate,
       child: Directionality(
         textDirection: TextDirection.rtl,
         child: Scaffold(
@@ -130,7 +132,7 @@ class ForceUpdateScreen extends StatelessWidget {
                     SizedBox(
                       width: double.infinity,
                       height: 56,
-                      child: FilledButton.icon(
+                      child: FilledButton(
                         onPressed: () => _openStore(context),
                         style: FilledButton.styleFrom(
                           backgroundColor: StarTheme.primaryBerry,
@@ -141,8 +143,7 @@ class ForceUpdateScreen extends StatelessWidget {
                           elevation: 3,
                           shadowColor: StarTheme.primaryBerry.withValues(alpha: 0.4),
                         ),
-                        icon: const Icon(Icons.rocket_launch_rounded, size: 22),
-                        label: Text(
+                        child: Text(
                           'تحديث التطبيق الآن',
                           style: StarTheme.font(
                             fontSize: 16.5,
@@ -153,27 +154,31 @@ class ForceUpdateScreen extends StatelessWidget {
                       ),
                     ),
 
-                    const SizedBox(height: 20),
-
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(
-                          Icons.verified_user_rounded,
-                          size: 16,
-                          color: Color(0xFF10B981),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'تحديث رسمي وآمن معتمد',
-                          style: StarTheme.font(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: StarTheme.textMuted,
+                    if (!updateInfo.isForceUpdate) ...[
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 48,
+                        child: OutlinedButton(
+                          onPressed:
+                              onClose ?? () => Navigator.maybePop(context),
+                          style: OutlinedButton.styleFrom(
+                            side: const BorderSide(color: Color(0xFFCBD5E1)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                          ),
+                          child: Text(
+                            'إغلاق',
+                            style: StarTheme.font(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: StarTheme.textDark,
+                            ),
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ],
                 ),
               ),

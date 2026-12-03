@@ -142,30 +142,40 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
                                     color: tabBgColor,
                                     borderRadius: BorderRadius.circular(10),
                                     border: Border.all(
-                                      color: brandPrimary.withValues(alpha: 0.25),
+                                      color:
+                                          brandPrimary.withValues(alpha: 0.25),
                                     ),
                                   ),
                                   child: Row(
                                     children: [
                                       Expanded(
                                         child: GestureDetector(
-                                          onTap: () => setState(
-                                              () => _sabaSelectedLineType = 'prepaid'),
+                                          onTap: () => setState(() =>
+                                              _sabaSelectedLineType =
+                                                  'prepaid'),
                                           child: Container(
                                             decoration: BoxDecoration(
-                                              color: _sabaSelectedLineType == 'prepaid'
+                                              color: _sabaSelectedLineType ==
+                                                      'prepaid'
                                                   ? brandPrimary
                                                   : Colors.transparent,
-                                              borderRadius: BorderRadius.circular(8),
-                                              boxShadow: _sabaSelectedLineType == 'prepaid'
-                                                  ? [
-                                                      BoxShadow(
-                                                        color: brandPrimary.withValues(alpha: 0.3),
-                                                        blurRadius: 4,
-                                                        offset: const Offset(0, 1),
-                                                      ),
-                                                    ]
-                                                  : null,
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                              boxShadow:
+                                                  _sabaSelectedLineType ==
+                                                          'prepaid'
+                                                      ? [
+                                                          BoxShadow(
+                                                            color: brandPrimary
+                                                                .withValues(
+                                                                    alpha: 0.3),
+                                                            blurRadius: 4,
+                                                            offset:
+                                                                const Offset(
+                                                                    0, 1),
+                                                          ),
+                                                        ]
+                                                      : null,
                                             ),
                                             alignment: Alignment.center,
                                             child: Text(
@@ -173,7 +183,8 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
                                               style: StarTheme.font(
                                                 fontSize: 12.5,
                                                 fontWeight: FontWeight.bold,
-                                                color: _sabaSelectedLineType == 'prepaid'
+                                                color: _sabaSelectedLineType ==
+                                                        'prepaid'
                                                     ? Colors.white
                                                     : const Color(0xFF1D150B),
                                               ),
@@ -184,23 +195,32 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
                                       const SizedBox(width: 4),
                                       Expanded(
                                         child: GestureDetector(
-                                          onTap: () => setState(
-                                              () => _sabaSelectedLineType = 'postpaid'),
+                                          onTap: () => setState(() =>
+                                              _sabaSelectedLineType =
+                                                  'postpaid'),
                                           child: Container(
                                             decoration: BoxDecoration(
-                                              color: _sabaSelectedLineType == 'postpaid'
+                                              color: _sabaSelectedLineType ==
+                                                      'postpaid'
                                                   ? brandPrimary
                                                   : Colors.transparent,
-                                              borderRadius: BorderRadius.circular(8),
-                                              boxShadow: _sabaSelectedLineType == 'postpaid'
-                                                  ? [
-                                                      BoxShadow(
-                                                        color: brandPrimary.withValues(alpha: 0.3),
-                                                        blurRadius: 4,
-                                                        offset: const Offset(0, 1),
-                                                      ),
-                                                    ]
-                                                  : null,
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                              boxShadow:
+                                                  _sabaSelectedLineType ==
+                                                          'postpaid'
+                                                      ? [
+                                                          BoxShadow(
+                                                            color: brandPrimary
+                                                                .withValues(
+                                                                    alpha: 0.3),
+                                                            blurRadius: 4,
+                                                            offset:
+                                                                const Offset(
+                                                                    0, 1),
+                                                          ),
+                                                        ]
+                                                      : null,
                                             ),
                                             alignment: Alignment.center,
                                             child: Text(
@@ -208,7 +228,8 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
                                               style: StarTheme.font(
                                                 fontSize: 12.5,
                                                 fontWeight: FontWeight.bold,
-                                                color: _sabaSelectedLineType == 'postpaid'
+                                                color: _sabaSelectedLineType ==
+                                                        'postpaid'
                                                     ? Colors.white
                                                     : const Color(0xFF1D150B),
                                               ),
@@ -221,7 +242,6 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
                                 ),
                               ),
                             ),
-
                             Align(
                               alignment: Alignment.centerRight,
                               child: Text(
@@ -234,31 +254,25 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
                               ),
                             ),
                             const SizedBox(height: 10),
-
                             Container(
                               height: 48,
                               decoration: BoxDecoration(
                                 color: const Color(0xFFF5F5F5),
                                 border: Border(
-                                  bottom: BorderSide(color: brandPrimary, width: 2),
+                                  bottom:
+                                      BorderSide(color: brandPrimary, width: 2),
                                 ),
                               ),
-                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 12),
                               child: Row(
                                 children: [
-                                  if (widget.amountController.text.isNotEmpty)
-                                    GestureDetector(
-                                      onTap: () {
-                                        setState(() {
-                                          widget.amountController.clear();
-                                        });
-                                      },
-                                      child: const Icon(
-                                        Icons.cancel,
-                                        color: Color(0xFFD32F2F),
-                                        size: 20,
-                                      ),
-                                    ),
+                                  const Icon(
+                                    Icons.monetization_on_outlined,
+                                    color: brandPrimary,
+                                    size: 22,
+                                  ),
+                                  const SizedBox(width: 8),
                                   Expanded(
                                     child: TextField(
                                       controller: widget.amountController,
@@ -284,15 +298,24 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
                                     ),
                                   ),
                                   const SizedBox(width: 8),
-                                  const Icon(
-                                    Icons.monetization_on_outlined,
-                                    color: brandPrimary,
-                                    size: 22,
+                                  GestureDetector(
+                                    onTap: () {
+                                      if (widget
+                                          .amountController.text.isNotEmpty) {
+                                        setState(() {
+                                          widget.amountController.clear();
+                                        });
+                                      }
+                                    },
+                                    child: const Icon(
+                                      Icons.cancel,
+                                      color: Color(0xFFD32F2F),
+                                      size: 20,
+                                    ),
                                   ),
                                 ],
                               ),
                             ),
-
                             const SizedBox(height: 18),
                             SizedBox(
                               width: double.infinity,
@@ -302,14 +325,17 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
                                   widget.onUnfocus();
                                   final phone = widget.phoneNumber.trim();
                                   if (phone.isEmpty) {
-                                    widget.onShowError('يرجى إدخال رقم الهاتف أولاً.');
+                                    widget.onShowError(
+                                        'يرجى إدخال رقم الهاتف أولاً.');
                                     return;
                                   }
                                   final cleanText = widget.amountController.text
                                       .replaceAll(RegExp(r'[^0-9.]'), '');
-                                  final units = double.tryParse(cleanText) ?? 0.0;
+                                  final units =
+                                      double.tryParse(cleanText) ?? 0.0;
                                   if (units < 50) {
-                                    widget.onShowError('تنبيه: أقل كمية لشحن الوحدات هي 50 وحدة.');
+                                    widget.onShowError(
+                                        'تنبيه: أقل كمية لشحن الوحدات هي 50 وحدة.');
                                     return;
                                   }
 
@@ -377,7 +403,8 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
                 children: [
                   Expanded(
                     child: GestureDetector(
-                      onTap: () => setState(() => _sabaSelectedLineType = 'prepaid'),
+                      onTap: () =>
+                          setState(() => _sabaSelectedLineType = 'prepaid'),
                       child: Container(
                         decoration: BoxDecoration(
                           color: _sabaSelectedLineType == 'prepaid'
@@ -411,7 +438,8 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
                   const SizedBox(width: 4),
                   Expanded(
                     child: GestureDetector(
-                      onTap: () => setState(() => _sabaSelectedLineType = 'postpaid'),
+                      onTap: () =>
+                          setState(() => _sabaSelectedLineType = 'postpaid'),
                       child: Container(
                         decoration: BoxDecoration(
                           color: _sabaSelectedLineType == 'postpaid'
@@ -447,14 +475,13 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
             ),
           ),
         ),
-
         Expanded(
           child: SingleChildScrollView(
             physics: const BouncingScrollPhysics(),
             padding: const EdgeInsets.only(bottom: 24),
             child: Column(
               children: [
-                ...kSabafonCategories.asMap().entries.map((entry) {
+                ...getDynamicSabafonCategories().asMap().entries.map((entry) {
                   final catIndex = entry.key;
                   final cat = entry.value;
 
@@ -479,7 +506,8 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
                         imageAsset: cat.imageAsset,
                         packages: cat.offers
                             .map((o) => o.toMap(cat.badge,
-                                isPostpaid: _sabaSelectedLineType == 'postpaid'))
+                                isPostpaid:
+                                    _sabaSelectedLineType == 'postpaid'))
                             .toList(),
                       ),
                     ),
@@ -534,16 +562,26 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
                   SizedBox(
                     width: 34,
                     height: 34,
-                    child: Image.asset(
-                      imageAsset,
-                      fit: BoxFit.contain,
-                      cacheWidth: 80,
-                      cacheHeight: 80,
-                      errorBuilder: (_, __, ___) => const Icon(
-                        Icons.grid_view_rounded,
-                        color: Color(0xFF1D150B),
-                        size: 22,
-                      ),
+                    child: (imageAsset.startsWith('http://') ||
+                            imageAsset.startsWith('https://'))
+                        ? Image.network(
+                            imageAsset,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, __, ___) => Image.asset(
+                              'assets/images/spfoon.png',
+                              fit: BoxFit.contain,
+                            ),
+                          )
+                        : Image.asset(
+                            imageAsset,
+                            fit: BoxFit.contain,
+                            cacheWidth: 80,
+                            cacheHeight: 80,
+                            errorBuilder: (_, __, ___) => const Icon(
+                              Icons.grid_view_rounded,
+                              color: Color(0xFF1D150B),
+                              size: 22,
+                            ),
                     ),
                   ),
                   Expanded(
@@ -612,7 +650,8 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
                             widget.onUnfocus();
                             final phone = widget.phoneNumber.trim();
                             if (phone.isEmpty) {
-                              widget.onShowError('يرجى إدخال رقم الهاتف أولاً.');
+                              widget
+                                  .onShowError('يرجى إدخال رقم الهاتف أولاً.');
                               return;
                             }
                             widget.onConfirmSheet(
@@ -637,7 +676,8 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
     );
   }
 
-  Widget _buildSabafonPackageCard(Map<String, dynamic> pkg, VoidCallback onTap) {
+  Widget _buildSabafonPackageCard(
+      Map<String, dynamic> pkg, VoidCallback onTap) {
     final title = pkg['title'] as String;
     final subtitle = pkg['subtitle'] as String? ?? 'دفع مسبق - سبأفون';
     final price = pkg['price'];
@@ -674,7 +714,8 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 child: Row(
                   textDirection: TextDirection.rtl,
                   children: [
@@ -773,7 +814,8 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
                 child: Row(
                   textDirection: TextDirection.rtl,
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -834,7 +876,8 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
 
   Widget _buildSabafonFouriTab() {
     final isNorth = _sabaSelectedFouriRegion == 'north';
-    final offers = isNorth ? kSabafonNorthInstantOffers : kSabafonSouthInstantOffers;
+    final offers =
+        isNorth ? getDynamicSabafonNorthInstantOffers() : getDynamicSabafonSouthInstantOffers();
     final catBgColor = isNorth ? northCategoryColor : southCategoryColor;
     final catTextColor = isNorth ? northDaysColor : Colors.white;
     final daysStripColor = isNorth ? northDaysColor : southDaysColor;
@@ -843,7 +886,7 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.only(top: 2, bottom: 14),
+          padding: const EdgeInsets.only(top: 8, bottom: 14),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             textDirection: TextDirection.rtl,
@@ -855,16 +898,18 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Container(
-                      width: 22,
-                      height: 22,
+                      width: 20,
+                      height: 20,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         border: Border.all(
-                          color: isNorth ? const Color(0xFF0B8FCD) : Colors.black87,
-                          width: 2.2,
+                          color: isNorth
+                              ? const Color(0xFF0B8FCD)
+                              : Colors.black87,
+                          width: 2,
                         ),
                       ),
-                      padding: const EdgeInsets.all(3.2),
+                      padding: const EdgeInsets.all(3),
                       child: isNorth
                           ? Container(
                               decoration: const BoxDecoration(
@@ -874,11 +919,11 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
                             )
                           : null,
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     Text(
                       'شمال',
                       style: StarTheme.font(
-                        fontSize: 17,
+                        fontSize: 15,
                         fontWeight: FontWeight.w900,
                         color: Colors.black,
                       ),
@@ -886,7 +931,7 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
                   ],
                 ),
               ),
-              const SizedBox(width: 32),
+              const SizedBox(width: 24),
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () => setState(() => _sabaSelectedFouriRegion = 'south'),
@@ -894,16 +939,18 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Container(
-                      width: 22,
-                      height: 22,
+                      width: 20,
+                      height: 20,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         border: Border.all(
-                          color: !isNorth ? const Color(0xFF0B8FCD) : Colors.black87,
-                          width: 2.2,
+                          color: !isNorth
+                              ? const Color(0xFF0B8FCD)
+                              : Colors.black87,
+                          width: 2,
                         ),
                       ),
-                      padding: const EdgeInsets.all(3.2),
+                      padding: const EdgeInsets.all(3),
                       child: !isNorth
                           ? Container(
                               decoration: const BoxDecoration(
@@ -913,11 +960,11 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
                             )
                           : null,
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     Text(
                       'جنوب',
                       style: StarTheme.font(
-                        fontSize: 17,
+                        fontSize: 15,
                         fontWeight: FontWeight.w900,
                         color: Colors.black,
                       ),
@@ -928,7 +975,6 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
             ],
           ),
         ),
-
         Expanded(
           child: Transform.translate(
             offset: const Offset(0, -14),
@@ -948,7 +994,8 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
                 itemBuilder: (context, i) {
                   final item = offers[i];
                   return FouriPopUpCard(
-                    key: ValueKey('saba_fouri_${widget.fouriAnimKey}_${_sabaSelectedFouriRegion}_$i'),
+                    key: ValueKey(
+                        'saba_fouri_${widget.fouriAnimKey}_${_sabaSelectedFouriRegion}_$i'),
                     index: i,
                     child: GestureDetector(
                       onTap: () {
@@ -1000,7 +1047,8 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
                             children: [
                               Container(
                                 width: double.infinity,
-                                padding: const EdgeInsets.symmetric(vertical: 8),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 8),
                                 decoration: BoxDecoration(
                                   color: catBgColor,
                                   borderRadius: const BorderRadius.vertical(
@@ -1010,12 +1058,14 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
                                 child: Column(
                                   children: [
                                     Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceAround,
                                       children: [
                                         Text(
                                           '==',
                                           style: TextStyle(
-                                            color: catTextColor.withValues(alpha: 0.7),
+                                            color: catTextColor.withValues(
+                                                alpha: 0.7),
                                             fontSize: 10,
                                             fontWeight: FontWeight.bold,
                                           ),
@@ -1030,7 +1080,8 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
                                         ),
                                         Icon(
                                           Icons.sim_card,
-                                          color: catTextColor.withValues(alpha: 0.7),
+                                          color: catTextColor.withValues(
+                                              alpha: 0.7),
                                           size: 12,
                                         ),
                                       ],
@@ -1047,52 +1098,55 @@ class _SpafoneTabViewState extends State<SpafoneTabView> {
                                   ],
                                 ),
                               ),
-                            const Spacer(),
-                            Text(
-                              'السعر',
-                              style: StarTheme.font(
-                                fontSize: 11,
-                                color: Colors.grey[700],
-                              ),
-                            ),
-                            Text(
-                              '${item.price} ريال',
-                              style: StarTheme.font(
-                                fontSize: 14,
-                                fontWeight: FontWeight.bold,
-                                color: isNorth ? northDaysColor : southCategoryColor,
-                              ),
-                            ),
-                            const Spacer(),
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(vertical: 4),
-                              decoration: BoxDecoration(
-                                color: daysStripColor,
-                                borderRadius: const BorderRadius.vertical(
-                                  bottom: Radius.circular(13.5),
-                                ),
-                              ),
-                              alignment: Alignment.center,
-                              child: Text(
-                                item.validity,
+                              const Spacer(),
+                              Text(
+                                'السعر',
                                 style: StarTheme.font(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.white,
+                                  fontSize: 11,
+                                  color: Colors.grey[700],
                                 ),
                               ),
-                            ),
-                          ],
+                              Text(
+                                '${item.price} ريال',
+                                style: StarTheme.font(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                  color: isNorth
+                                      ? northDaysColor
+                                      : southCategoryColor,
+                                ),
+                              ),
+                              const Spacer(),
+                              Container(
+                                width: double.infinity,
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: daysStripColor,
+                                  borderRadius: const BorderRadius.vertical(
+                                    bottom: Radius.circular(13.5),
+                                  ),
+                                ),
+                                alignment: Alignment.center,
+                                child: Text(
+                                  item.validity,
+                                  style: StarTheme.font(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
           ),
-        ),
         ),
       ],
     );

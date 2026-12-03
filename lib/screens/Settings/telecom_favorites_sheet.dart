@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:myapp/services/cabinet_local_storage_service.dart';
+import 'package:myapp/services/contact_picker_service.dart';
 import 'package:myapp/theme/star_theme.dart';
 
 class TelecomFavoritesSheet {
@@ -651,29 +651,16 @@ class TelecomFavoritesSheet {
                               ),
                               InkWell(
                                 onTap: () async {
-                                  try {
-                                    final status = await FlutterContacts.permissions
-                                        .request(PermissionType.read);
-                                    if (status == PermissionStatus.granted ||
-                                        status == PermissionStatus.limited) {
-                                      final contact = await FlutterContacts.native
-                                          .showPicker(properties: {ContactProperty.phone});
-                                      if (contact != null && contact.phones.isNotEmpty) {
-                                        String raw = contact.phones.first.number;
-                                        raw = raw.replaceAll(RegExp(r'[\s\-\(\)]'), '');
-                                        if (raw.startsWith('+967')) raw = raw.substring(4);
-                                        if (raw.startsWith('00967')) raw = raw.substring(5);
-                                        if (raw.startsWith('0') && raw.length > 9) raw = raw.substring(1);
-                                        final cName = contact.displayName?.trim() ?? '';
-                                        setAddState(() {
-                                          if (cName.isNotEmpty && nameController.text.isEmpty) {
-                                            nameController.text = cName;
-                                          }
-                                          phoneController.text = raw;
-                                        });
-                                      }
+                                  final picked = await ContactPickerService
+                                      .pickPhoneContact();
+                                  if (picked == null) return;
+                                  setAddState(() {
+                                    if (picked.name.isNotEmpty &&
+                                        nameController.text.isEmpty) {
+                                      nameController.text = picked.name;
                                     }
-                                  } catch (_) {}
+                                    phoneController.text = picked.number;
+                                  });
                                 },
                                 borderRadius: BorderRadius.circular(8),
                                 child: Padding(

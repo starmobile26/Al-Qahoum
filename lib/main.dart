@@ -1,4 +1,5 @@
 import 'package:myapp/screens/force_update_screen.dart';
+import 'package:myapp/screens/maintenance_screen.dart';
 import 'package:myapp/services/app_config_service.dart';
 import 'package:myapp/data/banks_data.dart';
 import 'dart:async';
@@ -59,7 +60,7 @@ class StarMobileApp extends StatelessWidget {
       builder: (context, themeProvider, _) {
         return MaterialApp(
           navigatorKey: rootNavigatorKey,
-          title: 'القحوم للسداد الإلكتروني',
+          title: 'وفاق موبايل',
           debugShowCheckedModeBanner: false,
           locale: const Locale('ar'),
           supportedLocales: const [Locale('ar')],
@@ -101,18 +102,33 @@ class AppUpdateAndAuthGate extends StatefulWidget {
 class _AppUpdateAndAuthGateState extends State<AppUpdateAndAuthGate> {
   AppUpdateResult? _updateRequired;
   bool _isChecking = true;
+  bool _dismissedOptionalUpdate = false;
+  bool _isMaintenanceMode = AppConfigService.instance.isAllServicesDisabled;
 
   @override
   void initState() {
     super.initState();
     AppConfigService.updateNotifier.addListener(_onUpdateNotifier);
+    AppConfigService.maintenanceNotifier.addListener(_onMaintenanceNotifier);
     _initUpdateCheck();
   }
 
   @override
   void dispose() {
     AppConfigService.updateNotifier.removeListener(_onUpdateNotifier);
+    AppConfigService.maintenanceNotifier.removeListener(_onMaintenanceNotifier);
     super.dispose();
+  }
+
+  void _onMaintenanceNotifier() {
+    final active = AppConfigService.maintenanceNotifier.value;
+    if (!mounted) return;
+    setState(() {
+      _isMaintenanceMode = active;
+      if (active) {
+        rootNavigatorKey.currentState?.popUntil((route) => route.isFirst);
+      }
+    });
   }
 
   void _onUpdateNotifier() {
@@ -174,8 +190,18 @@ class _AppUpdateAndAuthGateState extends State<AppUpdateAndAuthGate> {
 
   @override
   Widget build(BuildContext context) {
-    if (_updateRequired != null && _updateRequired!.isRequired) {
-      return ForceUpdateScreen(updateInfo: _updateRequired!);
+    if (_isMaintenanceMode) {
+      return MaintenanceScreen(
+        message: AppConfigService.instance.maintenanceMessage,
+      );
+    }
+    if (_updateRequired != null &&
+        _updateRequired!.isRequired &&
+        (_updateRequired!.isForceUpdate || !_dismissedOptionalUpdate)) {
+      return ForceUpdateScreen(
+        updateInfo: _updateRequired!,
+        onClose: () => setState(() => _dismissedOptionalUpdate = true),
+      );
     }
     if (_isChecking) {
       return const Scaffold(
@@ -254,7 +280,7 @@ class _BiometricGateState extends State<BiometricGate> {
     try {
       final ok = await BiometricService.instance.authenticate(
         reason:
-            'يرجى تأكيد هويتك بالبصمة أو الوجه للدخول إلى تطبيق القحوم للسداد الإلكتروني',
+            'يرجى تأكيد هويتك بالبصمة أو الوجه للدخول إلى تطبيق وفاق للسداد الإلكتروني',
       );
       if (mounted) {
         setState(() {
@@ -312,7 +338,7 @@ class _BiometricGateState extends State<BiometricGate> {
                   ),
                   const SizedBox(height: 24),
                   Text(
-                    'تطبيق القحوم للسداد الإلكتروني مقفل',
+                    'تطبيق وفاق موبايل مقفل',
                     style: StarTheme.font(
                       fontSize: 20,
                       fontWeight: FontWeight.w900,

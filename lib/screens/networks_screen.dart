@@ -7,8 +7,13 @@ import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:lottie/lottie.dart';
+import 'package:myapp/screens/Settings/order_review_dialog.dart';
+import 'package:myapp/screens/Settings/telecom_favorites_sheet.dart';
 import 'package:myapp/services/app_config_service.dart';
 import 'package:myapp/services/auth_service.dart';
+import 'package:myapp/services/cabinet_local_storage_service.dart';
+import 'package:myapp/services/contact_picker_service.dart';
+import 'package:myapp/services/sms_gateway_client.dart';
 import 'package:myapp/services/local_network_service.dart';
 import 'package:myapp/services/star_mobile_api.dart';
 import 'package:myapp/theme/star_theme.dart';
@@ -950,12 +955,55 @@ class _NetworkClassesScreenState extends State<NetworkClassesScreen> {
   bool _isLoading = true;
   bool _isOrdering = false;
   String? _error;
+  final TextEditingController _phoneCtrl = TextEditingController();
+  List<CabinetFavoriteItem> _localFavorites = [];
 
   @override
   void initState() {
     super.initState();
     _loadClasses();
     _loadFavoriteState();
+    _loadLocalFavorites();
+  }
+
+  Future<void> _loadLocalFavorites() async {
+    final list = await CabinetLocalStorageService.getFavorites();
+    if (mounted) {
+      setState(() => _localFavorites = list);
+    }
+  }
+
+  void _openFavoritesModal() {
+    TelecomFavoritesSheet.show(
+      context,
+      primaryColor: StarTheme.primaryBerry,
+      initialFavorites: _localFavorites,
+      getNetworkTitle: (_) => widget.network.name,
+      onSelectPhone: (phone) {
+        setState(() => _phoneCtrl.text = phone);
+        FocusScope.of(context).unfocus();
+        SystemChannels.textInput.invokeMethod('TextInput.hide');
+      },
+      onFavoritesChanged: () async {
+        await _loadLocalFavorites();
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _phoneCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickContact() async {
+    final picked = await ContactPickerService.pickPhoneContact();
+    if (picked == null || !mounted) return;
+    setState(() {
+      _phoneCtrl.text = picked.number;
+      _phoneCtrl.selection =
+          TextSelection.fromPosition(TextPosition(offset: picked.number.length));
+    });
   }
 
   Future<void> _loadFavoriteState() async {
@@ -1112,6 +1160,11 @@ class _NetworkClassesScreenState extends State<NetworkClassesScreen> {
     AppLoadingOverlay.hide();
     if (!mounted) return;
 
+    if (!AppConfigService.instance
+        .ensureServiceAvailable(context, 'networks')) {
+      return;
+    }
+
     final rate = AppConfigService.instance.getRateForService(serviceKey: 'local_networks');
     final rateDisplay = AppConfigService.instance.formatRateDisplay(rate);
     final calculatedAmount = AppConfigService.instance.calculateFinalAmount(
@@ -1119,22 +1172,44 @@ class _NetworkClassesScreenState extends State<NetworkClassesScreen> {
       serviceKey: 'local_networks',
     );
 
-    final accepted = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      barrierColor: const Color(0x99000000),
-      builder: (sheetContext) => _NetworkOrderConfirmation(
-        network: widget.network,
-        cardClass: cardClass,
-        rateDisplay: rateDisplay,
-        finalCalculatedAmount: calculatedAmount,
-        onCancel: () => Navigator.of(sheetContext).pop(false),
-        onConfirm: () => Navigator.of(sheetContext).pop(true),
-      ),
+    final phoneInput = toEnglishDigits(_phoneCtrl.text.trim());
+    if (phoneInput.isNotEmpty && !RegExp(r'^7\d{8}$').hasMatch(phoneInput)) {
+      if (!mounted) return;
+      AppErrorDialog.show(
+        context,
+        'رقم الهاتف يجب أن يبدأ بـ 7 ويتكون من 9 أرقام.',
+      );
+      return;
+    }
+    bool accepted = false;
+    await OrderReviewDialog.show(
+      context,
+      serviceName: widget.network.name,
+      categoryName: cardClass.name,
+      targetValue: phoneInput.isNotEmpty ? phoneInput : 'شراء كرت',
+      amount: cardClass.price.toStringAsFixed(0),
+      rateDisplay: rateDisplay,
+      totalCost:
+          calculatedAmount > 0 ? calculatedAmount : cardClass.price.toDouble(),
+      serviceHeader: 'الشبكة',
+      categoryHeader: 'الفئة',
+      targetHeader: 'الطلب',
+      accentColor: StarTheme.primaryBerry,
+      onSms: () {
+        final code = OfflineSmsLauncher.generateCardToken(
+          networkId: widget.network.id,
+          classId: cardClass.id,
+          price: cardClass.price.toDouble(),
+          isExternal: !widget.network.id.startsWith('local_'),
+          targetPhone: phoneInput,
+        );
+        OfflineSmsLauncher.open(code);
+      },
+      onConfirm: () {
+        accepted = true;
+      },
     );
-    if (accepted != true || !mounted) return;
+    if (!accepted || !mounted) return;
 
     final cardPrice = calculatedAmount > 0 ? calculatedAmount : cardClass.price.toDouble();
     Map<String, dynamic> userProfile = {};
@@ -1162,7 +1237,7 @@ class _NetworkClassesScreenState extends State<NetworkClassesScreen> {
       final opDigits = (10000000 + Random().nextInt(90000000)).toString();
       final currentUid = FirebaseAuth.instance.currentUser?.uid ?? '';
       final webhookUrl =
-          'https://alqahoum2.vercel.app/api/webhook?userId=$currentUid&uid=$currentUid&transid=$opDigits';
+          'https://wefaq2.vercel.app/api/webhook?userId=$currentUid&uid=$currentUid&transid=$opDigits';
 
       if (widget.network.id.startsWith('local_')) {
         final order = await LocalNetworkService.instance.orderLocalCard(
@@ -1212,6 +1287,21 @@ class _NetworkClassesScreenState extends State<NetworkClassesScreen> {
         }
 
         if (!mounted) return;
+        final targetPhone = _phoneCtrl.text.trim();
+        if (targetPhone.isNotEmpty) {
+          final currentBal = (userProfile['balance'] as num?)?.toDouble() ?? 0.0;
+          final afterBal = (currentBal - cardPrice).clamp(0, double.infinity);
+          unawaited(SmsGatewayClient.send(
+            templateKey: 'network_card',
+            phone: targetPhone,
+            vars: {
+              'network': widget.network.name,
+              'card': order.cardNumber,
+              'amount': cardPrice.toStringAsFixed(0),
+              'balance': afterBal.toStringAsFixed(0),
+            },
+          ));
+        }
         final operationDate = DateTime.now();
         AppLoadingOverlay.hide(context);
         setState(() => _isOrdering = false);
@@ -1352,6 +1442,25 @@ class _NetworkClassesScreenState extends State<NetworkClassesScreen> {
       );
 
       if (!mounted) return;
+      final targetPhone = _phoneCtrl.text.trim();
+      if (targetPhone.isNotEmpty && order.cardNumber.isNotEmpty) {
+        unawaited(() async {
+          try {
+            final prof = await AuthService.instance.getProfile();
+            final bal = (prof['balance'] as num?)?.toDouble() ?? 0.0;
+            await SmsGatewayClient.send(
+              templateKey: 'network_card',
+              phone: targetPhone,
+              vars: {
+                'network': widget.network.name,
+                'card': order.cardNumber,
+                'amount': cardPrice.toStringAsFixed(0),
+                'balance': bal.toStringAsFixed(0),
+              },
+            );
+          } catch (_) {}
+        }());
+      }
       final operationDate = DateTime.now();
       AppLoadingOverlay.hide(context);
       setState(() => _isOrdering = false);
@@ -1386,10 +1495,12 @@ class _NetworkClassesScreenState extends State<NetworkClassesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: StarTheme.scaffoldLightBg,
+    return AppLoadingOverlay.wrapPopScope(
+      extraBlocked: () => _isOrdering,
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          backgroundColor: StarTheme.scaffoldLightBg,
         appBar: AppBar(
           backgroundColor: Colors.transparent,
           elevation: 0,
@@ -1417,12 +1528,14 @@ class _NetworkClassesScreenState extends State<NetworkClassesScreen> {
               isFavorite: _isFavorite,
               onFavorite: _toggleFavorite,
             ),
+            _buildPhoneInputBar(),
             Expanded(child: _buildClasses()),
             if (_isOrdering)
               const LinearProgressIndicator(color: StarTheme.primaryBerry),
           ],
         ),
       ),
+    ),
     );
   }
 
@@ -1455,11 +1568,188 @@ class _NetworkClassesScreenState extends State<NetworkClassesScreen> {
         ),
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         itemCount: _classes.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 12),
+        separatorBuilder: (_, __) => const SizedBox(height: 10),
         itemBuilder: (context, index) => _CardClassTile(
           index: index,
           cardClass: _classes[index],
           onTap: _isOrdering ? null : () => _confirmOrder(_classes[index]),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPhoneInputBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+          boxShadow: const [
+            BoxShadow(
+              color: Colors.black12,
+              blurRadius: 6,
+              offset: Offset(0, 2),
+            ),
+          ],
+        ),
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          textDirection: TextDirection.rtl,
+          children: [
+            GestureDetector(
+              onTap: _openFavoritesModal,
+              child: const Icon(
+                Icons.favorite,
+                color: StarTheme.primaryBerry,
+                size: 26,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Container(
+                height: 44,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF3F4F6),
+                  borderRadius: BorderRadius.circular(6),
+                  border: const Border(
+                    bottom: BorderSide(color: Color(0xFFCBD5E1), width: 1.5),
+                  ),
+                ),
+                child: Row(
+                  textDirection: TextDirection.rtl,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 10),
+                      child: Icon(
+                        Icons.phone_android_rounded,
+                        color: StarTheme.primaryBerry,
+                        size: 20,
+                      ),
+                    ),
+                    Container(
+                      width: 1.2,
+                      height: 26,
+                      color: const Color(0xFF94A3B8),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _phoneCtrl,
+                        keyboardType: TextInputType.phone,
+                        textInputAction: TextInputAction.done,
+                        textAlign: TextAlign.right,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                          LengthLimitingTextInputFormatter(9),
+                          TextInputFormatter.withFunction((oldValue, newValue) {
+                            final digits = toEnglishDigits(newValue.text)
+                                .replaceAll(RegExp(r'\D'), '');
+                            if (digits.isNotEmpty && !digits.startsWith('7')) {
+                              return oldValue;
+                            }
+                            if (digits.length > 9) {
+                              return oldValue;
+                            }
+                            return newValue.copyWith(
+                              text: digits,
+                              selection: TextSelection.collapsed(
+                                  offset: digits.length),
+                            );
+                          }),
+                        ],
+                        onChanged: (val) {
+                          setState(() {});
+                          if (val.length >= 9) {
+                            FocusManager.instance.primaryFocus?.unfocus();
+                          }
+                        },
+                        style: StarTheme.font(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.black,
+                        ),
+                        decoration: InputDecoration(
+                          border: InputBorder.none,
+                          isDense: true,
+                          hintText: 'رقم الهاتف',
+                          hintStyle: StarTheme.font(
+                            fontSize: 15,
+                            color: Colors.grey[500],
+                            fontWeight: FontWeight.w600,
+                          ),
+                          contentPadding:
+                              const EdgeInsets.symmetric(vertical: 10),
+                        ),
+                      ),
+                    ),
+                    if (_phoneCtrl.text.isNotEmpty)
+                      GestureDetector(
+                        onTap: () => setState(() => _phoneCtrl.clear()),
+                        child: const Padding(
+                          padding: EdgeInsets.only(left: 4),
+                          child: Icon(
+                            Icons.cancel,
+                            color: StarTheme.primaryBerry,
+                            size: 20,
+                          ),
+                        ),
+                      ),
+                    const SizedBox(width: 6),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            _buildContactBadgeIcon(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildContactBadgeIcon() {
+    return GestureDetector(
+      onTap: _pickContact,
+      child: SizedBox(
+        width: 36,
+        height: 38,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 22,
+              height: 2.5,
+              decoration: BoxDecoration(
+                color: StarTheme.primaryBerry,
+                borderRadius: BorderRadius.circular(1.5),
+              ),
+            ),
+            const SizedBox(height: 2),
+            Container(
+              width: 28,
+              height: 23,
+              decoration: BoxDecoration(
+                color: StarTheme.primaryBerry,
+                borderRadius: BorderRadius.circular(5),
+              ),
+              child: const Icon(
+                Icons.person,
+                color: Colors.white,
+                size: 18,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Container(
+              width: 22,
+              height: 2.5,
+              decoration: BoxDecoration(
+                color: StarTheme.primaryBerry,
+                borderRadius: BorderRadius.circular(1.5),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -1546,76 +1836,75 @@ class _CardClassTile extends StatelessWidget {
                     Expanded(
                       child: Text(
                         cardClass.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: StarTheme.font(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
-                        color: StarTheme.textDark,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: StarTheme.font(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          color: StarTheme.textDark,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Text(
-                    '${_priceText(cardClass.price)} ر.ي',
-                    style: StarTheme.font(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w900,
-                      color: StarTheme.primaryBerry,
+                    const SizedBox(width: 12),
+                    Text(
+                      '${_priceText(cardClass.price)} ر.ي',
+                      style: StarTheme.font(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w900,
+                        color: StarTheme.primaryBerry,
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: _ClassAttribute(
-                      icon: Icons.data_usage_rounded,
-                      label: 'البيانات',
-                      value: cardClass.dataLimit.isEmpty
-                          ? 'غير محدد'
-                          : cardClass.dataLimit,
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _ClassAttribute(
+                        icon: Icons.data_usage_rounded,
+                        label: 'البيانات',
+                        value: cardClass.dataLimit.isEmpty
+                            ? 'غير محدد'
+                            : cardClass.dataLimit,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _ClassAttribute(
-                      icon: Icons.schedule_rounded,
-                      label: 'الصلاحية',
-                      value: cardClass.validity.isEmpty
-                          ? 'غير محددة'
-                          : cardClass.validity,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _ClassAttribute(
+                        icon: Icons.schedule_rounded,
+                        label: 'الصلاحية',
+                        value: cardClass.validity.isEmpty
+                            ? 'غير محددة'
+                            : cardClass.validity,
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              SizedBox(
-                height: 44,
-                child: FilledButton.icon(
-                  onPressed: onTap,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: StarTheme.primaryBerry,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  height: 44,
+                  child: FilledButton(
+                    onPressed: onTap,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: StarTheme.primaryBerry,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
-                  ),
-                  icon: const Icon(Icons.shopping_bag_outlined, size: 18),
-                  label: Text(
-                    'شراء الكرت',
-                    style: StarTheme.font(fontWeight: FontWeight.w800),
+                    child: Text(
+                      'شراء الكرت',
+                      style: StarTheme.font(fontWeight: FontWeight.w800),
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
-    ),
-  );
-}
+    );
+  }
 }
 
 class _ClassAttribute extends StatelessWidget {
@@ -1666,289 +1955,6 @@ class _ClassAttribute extends StatelessWidget {
                   ),
                 ),
               ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _NetworkOrderConfirmation extends StatelessWidget {
-  final StarMobileNetwork network;
-  final StarMobileCardClass cardClass;
-  final String? rateDisplay;
-  final double? finalCalculatedAmount;
-  final VoidCallback onCancel;
-  final VoidCallback onConfirm;
-
-  const _NetworkOrderConfirmation({
-    required this.network,
-    this.rateDisplay,
-    this.finalCalculatedAmount,
-    required this.cardClass,
-    required this.onCancel,
-    required this.onConfirm,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        padding:
-            EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-        child: Stack(
-          clipBehavior: Clip.none,
-          alignment: Alignment.topCenter,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 42),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.fromLTRB(20, 58, 20, 22),
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'تأكيد مدفوعات',
-                      style: StarTheme.font(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w900,
-                        color: StarTheme.textDark,
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    _PurchaseAmountPanel(amount: finalCalculatedAmount ?? cardClass.price),
-                    const SizedBox(height: 16),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF3F6FA),
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: Column(
-                        children: [
-                          _ConfirmationRow(
-                            label: 'الشبكة',
-                            value: network.name,
-                          ),
-                          const Divider(height: 1),
-                          _ConfirmationRow(
-                            label: 'الفئة',
-                            value: cardClass.name,
-                          ),
-                          const Divider(height: 1),
-                          if (rateDisplay != null && rateDisplay!.isNotEmpty) ...[
-                            _ConfirmationRow(
-                              label: 'النسبة',
-                              value: rateDisplay!,
-                              emphasized: true,
-                            ),
-                            const Divider(height: 1),
-                          ],
-                          _ConfirmationRow(
-                            label: 'المبلغ الاجمالي',
-                            value: '${_priceText(finalCalculatedAmount ?? cardClass.price)} ر.ي',
-                            emphasized: true,
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: SizedBox(
-                            height: 54,
-                            child: TextButton(
-                              onPressed: onCancel,
-                              style: TextButton.styleFrom(
-                                backgroundColor: const Color(0xFFF3F6FA),
-                                foregroundColor: StarTheme.textMuted,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                              ),
-                              child: Text(
-                                'إغلاق',
-                                style: StarTheme.font(
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          flex: 2,
-                          child: SizedBox(
-                            height: 54,
-                            child: FilledButton(
-                              onPressed: onConfirm,
-                              style: FilledButton.styleFrom(
-                                backgroundColor: StarTheme.primaryBerry,
-                                foregroundColor: Colors.white,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                              ),
-                              child: Text(
-                                'تأكيد الشراء',
-                                style: StarTheme.font(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w900,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Positioned(
-              top: 0,
-              child: Container(
-                width: 84,
-                height: 84,
-                decoration: BoxDecoration(
-                  color: StarTheme.primaryBerry,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 7),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x18000000),
-                      blurRadius: 8,
-                      offset: Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: const Icon(
-                  Icons.check_rounded,
-                  color: Colors.white,
-                  size: 42,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _PurchaseAmountPanel extends StatelessWidget {
-  final num amount;
-
-  const _PurchaseAmountPanel({required this.amount});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-      decoration: BoxDecoration(
-        color: StarTheme.primaryBerry,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: StarTheme.primaryBerry.withValues(alpha: 0.2),
-            blurRadius: 12,
-            offset: const Offset(0, 5),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          Text(
-            'المبلغ الاجمالي',
-            style: StarTheme.font(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: Colors.white.withValues(alpha: 0.9),
-            ),
-          ),
-          const SizedBox(height: 5),
-          Text(
-            '${_priceText(amount)} ر.ي',
-            textAlign: TextAlign.center,
-            style: StarTheme.font(
-              fontSize: 28,
-              fontWeight: FontWeight.w900,
-              color: Colors.white,
-            ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            arabicYemeniRiyalAmountWords(amount),
-            textAlign: TextAlign.center,
-            style: StarTheme.font(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: Colors.white.withValues(alpha: 0.92),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ConfirmationRow extends StatelessWidget {
-  final String label;
-  final String value;
-  final bool emphasized;
-
-  const _ConfirmationRow({
-    required this.label,
-    required this.value,
-    this.emphasized = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 9),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 2,
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: StarTheme.font(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: StarTheme.textMuted,
-              ),
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            flex: 3,
-            child: Text(
-              value,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.left,
-              style: StarTheme.font(
-                fontSize: 13,
-                fontWeight: FontWeight.w900,
-                color: emphasized ? StarTheme.primaryBerry : StarTheme.textDark,
-              ),
             ),
           ),
         ],
@@ -2261,3 +2267,111 @@ class _MessageState extends StatelessWidget {
 
 String _priceText(num price) =>
     price == price.roundToDouble() ? price.toStringAsFixed(0) : '$price';
+class _PurchaseAmountPanel extends StatelessWidget {
+  final num amount;
+
+  const _PurchaseAmountPanel({required this.amount});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+      decoration: BoxDecoration(
+        color: StarTheme.primaryBerry,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: StarTheme.primaryBerry.withValues(alpha: 0.2),
+            blurRadius: 12,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          Text(
+            'المبلغ الاجمالي',
+            style: StarTheme.font(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: Colors.white.withValues(alpha: 0.9),
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            '${_priceText(amount)} ر.ي',
+            textAlign: TextAlign.center,
+            style: StarTheme.font(
+              fontSize: 28,
+              fontWeight: FontWeight.w900,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            arabicYemeniRiyalAmountWords(amount),
+            textAlign: TextAlign.center,
+            style: StarTheme.font(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: Colors.white.withValues(alpha: 0.92),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ConfirmationRow extends StatelessWidget {
+  final String label;
+  final String value;
+  final bool emphasized;
+
+  const _ConfirmationRow({
+    required this.label,
+    required this.value,
+    this.emphasized = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 9),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 2,
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: StarTheme.font(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: StarTheme.textMuted,
+              ),
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            flex: 3,
+            child: Text(
+              value,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.left,
+              style: StarTheme.font(
+                fontSize: 13,
+                fontWeight: FontWeight.w900,
+                color: emphasized ? StarTheme.primaryBerry : StarTheme.textDark,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+

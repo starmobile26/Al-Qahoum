@@ -1,10 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
 import 'package:myapp/services/auth_service.dart';
+import 'package:myapp/services/sms_gateway_client.dart';
 import 'package:myapp/theme/star_theme.dart';
 import 'package:myapp/utils/app_loading_overlay.dart';
 import 'package:myapp/utils/app_toast.dart';
@@ -39,6 +38,9 @@ class _StarForgotPasswordScreenState extends State<StarForgotPasswordScreen> {
 
   bool _loading = false;
   String _generatedOtp = '';
+  String _otpToken = '';
+  String _targetSmsPhone = '';
+  Future<void>? _sendOtpFuture;
   Map<String, dynamic>? _foundUserData;
 
   Timer? _resendTimer;
@@ -84,6 +86,7 @@ class _StarForgotPasswordScreenState extends State<StarForgotPasswordScreen> {
   }
 
   Future<void> _handleSendOtp() async {
+    FocusManager.instance.primaryFocus?.unfocus();
     final phone = _phoneController.text.trim();
     if (phone.isEmpty) {
       AppToast.showError(context, 'الرجاء إدخال رقم الجوال');
@@ -110,27 +113,16 @@ class _StarForgotPasswordScreenState extends State<StarForgotPasswordScreen> {
       }
 
       _foundUserData = userData;
+      final targetSmsPhone =
+          (userData['phoneNumber']?.toString().trim().isNotEmpty == true)
+              ? userData['phoneNumber'].toString().trim()
+              : phone;
+      _targetSmsPhone = targetSmsPhone;
+      _otpToken = '';
 
       final random = Random();
       final code = (random.nextInt(9000) + 1000).toString();
       _generatedOtp = code;
-
-      try {
-        final smsResponse = await http.post(
-          Uri.parse('https://star-sms.vercel.app/api/messages'),
-          headers: {
-            'Content-Type': 'application/json',
-            'x-api-key': 'STAR-OTP-770326828',
-          },
-          body: jsonEncode({
-            'phone': phone,
-            'message': 'رمز التحقق الخاص  بك هو $code',
-          }),
-        ).timeout(const Duration(seconds: 7));
-        debugPrint('SMS API Status: ${smsResponse.statusCode}');
-      } catch (smsErr) {
-        debugPrint('SMS Send Error: $smsErr');
-      }
 
       AppLoadingOverlay.hide();
       if (mounted) {
@@ -149,6 +141,23 @@ class _StarForgotPasswordScreenState extends State<StarForgotPasswordScreen> {
           }
         });
       }
+
+      _sendOtpFuture = SmsGatewayClient.sendAndReturnData(
+        templateKey: 'forgot_otp',
+        phone: targetSmsPhone,
+        vars: {'code': code},
+      ).then((res) {
+        if (res != null && res['otpToken'] != null) {
+          _otpToken = res['otpToken'].toString();
+        }
+        if ((res == null || res['success'] == false) && mounted) {
+          AppToast.showError(
+            context,
+            'تعذر إرسال الرسالة النصية حالياً، يمكنك الضغط على إعادة الإرسال',
+          );
+        }
+      });
+      unawaited(_sendOtpFuture);
     } catch (e) {
       AppLoadingOverlay.hide();
       if (mounted) {
@@ -159,48 +168,41 @@ class _StarForgotPasswordScreenState extends State<StarForgotPasswordScreen> {
   }
 
   Future<void> _handleResendOtp() async {
+    FocusManager.instance.primaryFocus?.unfocus();
     if (!_canResend || _loading) return;
-    final phone = _phoneController.text.trim();
-    if (phone.isEmpty) return;
+    final rawInput = _phoneController.text.trim();
+    final targetSmsPhone =
+        (_foundUserData?['phoneNumber']?.toString().trim().isNotEmpty == true)
+            ? _foundUserData!['phoneNumber'].toString().trim()
+            : rawInput;
+    if (targetSmsPhone.isEmpty) return;
 
-    setState(() => _loading = true);
-    AppLoadingOverlay.show(context, message: 'جاري إعادة إرسال الرمز...');
+    final random = Random();
+    final code = (random.nextInt(9000) + 1000).toString();
+    _generatedOtp = code;
+    _targetSmsPhone = targetSmsPhone;
+    _otpToken = '';
 
-    try {
-      final random = Random();
-      final code = (random.nextInt(9000) + 1000).toString();
-      _generatedOtp = code;
+    _startResendTimer();
+    AppToast.showSuccess(context, 'تمت إعادة إرسال رمز التحقق');
 
-      try {
-        await http.post(
-          Uri.parse('https://star-sms.vercel.app/api/messages'),
-          headers: {
-            'Content-Type': 'application/json',
-            'x-api-key': 'STAR-OTP-770326828',
-          },
-          body: jsonEncode({
-            'phone': phone,
-            'message': 'رمز التحقق الخاص  بك هو $code',
-          }),
-        ).timeout(const Duration(seconds: 7));
-      } catch (_) {}
-
-      AppLoadingOverlay.hide();
-      if (mounted) {
-        setState(() => _loading = false);
-        _startResendTimer();
-        AppToast.showSuccess(context, 'تمت إعادة إرسال رمز التحقق');
+    _sendOtpFuture = SmsGatewayClient.sendAndReturnData(
+      templateKey: 'forgot_otp',
+      phone: targetSmsPhone,
+      vars: {'code': code},
+    ).then((res) {
+      if (res != null && res['otpToken'] != null) {
+        _otpToken = res['otpToken'].toString();
       }
-    } catch (_) {
-      AppLoadingOverlay.hide();
-      if (mounted) {
-        setState(() => _loading = false);
+      if ((res == null || res['success'] == false) && mounted) {
         AppToast.showError(context, 'تعذر إعادة الإرسال، حاول لاحقاً');
       }
-    }
+    });
+    unawaited(_sendOtpFuture);
   }
 
   void _handleVerifyOtp() {
+    FocusManager.instance.primaryFocus?.unfocus();
     final enteredCode = _otpControllers.map((c) => c.text.trim()).join();
     if (enteredCode.length < 4) {
       AppToast.showError(context, 'يرجى إدخال رمز التحقق كاملاً المكون من 4 أرقام');
@@ -218,6 +220,7 @@ class _StarForgotPasswordScreenState extends State<StarForgotPasswordScreen> {
   }
 
   Future<void> _handleConfirmNewPassword() async {
+    FocusManager.instance.primaryFocus?.unfocus();
     final newPass = _newPasswordController.text;
     final confirmPass = _confirmPasswordController.text;
 
@@ -238,6 +241,9 @@ class _StarForgotPasswordScreenState extends State<StarForgotPasswordScreen> {
     AppLoadingOverlay.show(context, message: 'جاري تحديث كلمة المرور وفتح الحساب...');
 
     try {
+      if (_otpToken.isEmpty && _sendOtpFuture != null) {
+        await _sendOtpFuture;
+      }
       final phone = _phoneController.text.trim();
       final uid = (_foundUserData?['uid'] ?? _foundUserData?['docId'])?.toString();
 
@@ -245,6 +251,9 @@ class _StarForgotPasswordScreenState extends State<StarForgotPasswordScreen> {
         phoneOrAccount: phone,
         newPassword: newPass,
         uid: uid,
+        otpCode: _generatedOtp,
+        otpToken: _otpToken,
+        smsPhone: _targetSmsPhone.isNotEmpty ? _targetSmsPhone : phone,
       );
 
       AppLoadingOverlay.hide();
@@ -518,7 +527,7 @@ class _StarForgotPasswordScreenState extends State<StarForgotPasswordScreen> {
             ),
             child: const Center(
               child: Icon(
-                Icons.mark_email_read_rounded,
+                Icons.sms_rounded,
                 color: StarTheme.primaryBerry,
                 size: 46,
               ),

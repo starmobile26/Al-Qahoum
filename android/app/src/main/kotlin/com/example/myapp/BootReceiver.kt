@@ -1,4 +1,4 @@
-package com.alqahoom.payment
+package com.wefaq.app
 
 import android.content.BroadcastReceiver
 import android.content.Context

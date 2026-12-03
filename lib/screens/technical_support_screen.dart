@@ -32,8 +32,8 @@ class _TechnicalSupportScreenState extends State<TechnicalSupportScreen> {
   bool _showEmojiBar = false;
   String? _lastSentMsgId;
 
-  static const String _supportPhone = '771042329';
-  static const String _supportWhatsApp = '967771042329';
+  static const String _supportPhone = '781032368';
+  static const String _supportWhatsApp = '967781032368';
 
   final List<Map<String, dynamic>> _localMessages = [];
 
@@ -194,7 +194,7 @@ class _TechnicalSupportScreenState extends State<TechnicalSupportScreen> {
     required String? userId,
   }) async {
     try {
-      final uri = Uri.parse('https://alqahoum2.vercel.app/api/webhook');
+      final uri = Uri.parse('https://wefaq2.vercel.app/api/webhook');
       await http.post(
         uri,
         headers: {'Content-Type': 'application/json'},
@@ -337,7 +337,7 @@ class _TechnicalSupportScreenState extends State<TechnicalSupportScreen> {
                   gradient: StarTheme.cardGradient,
                   boxShadow: [
                     BoxShadow(
-                      color: Color(0x33B20443),
+                      color: Color(0x33A91919),
                       blurRadius: 8,
                       offset: Offset(0, 2),
                     ),
@@ -393,7 +393,7 @@ class _TechnicalSupportScreenState extends State<TechnicalSupportScreen> {
                               Row(
                                 children: [
                                   Text(
-                                    'القحوم موبايل',
+                                    'وفاق موبايل',
                                     style: StarTheme.font(
                                       fontSize: 16,
                                       fontWeight: FontWeight.w900,

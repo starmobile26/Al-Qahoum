@@ -7,6 +7,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:myapp/screens/Settings/order_review_dialog.dart';
 import 'package:myapp/screens/Settings/recharge_payment_success_sheet.dart';
 import 'package:myapp/services/auth_service.dart';
 import 'package:myapp/services/sound_service.dart';
@@ -244,7 +245,15 @@ class _GamesGalleryScreenState extends State<GamesGalleryScreen> {
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          onTap: () => _openGame(game),
+          onTap: () {
+            final gameControlKey =
+                game.id == 'pubg' ? 'games_pubg' : 'games_freefire';
+            if (!AppConfigService.instance
+                .ensureServiceAvailable(context, gameControlKey)) {
+              return;
+            }
+            _openGame(game);
+          },
           borderRadius: BorderRadius.circular(20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -410,6 +419,13 @@ class _GamePackagesScreenState extends State<GamePackagesScreen> {
     AppLoadingOverlay.hide();
     if (!mounted) return;
 
+    final gameControlKey =
+        widget.game.id == 'pubg' ? 'games_pubg' : 'games_freefire';
+    if (!AppConfigService.instance
+        .ensureServiceAvailable(context, gameControlKey)) {
+      return;
+    }
+
     final package = _selectedPackage!;
     final serviceKey = widget.game.id;
     final rate = AppConfigService.instance.getRateForService(serviceKey: serviceKey);
@@ -420,28 +436,26 @@ class _GamePackagesScreenState extends State<GamePackagesScreen> {
     ).round();
     final totalAmount = calculatedAmount;
 
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      barrierColor: const Color(0x99000000),
-      builder: (sheetContext) => _GameConfirmationSheet(
-        game: widget.game,
-        package: package,
-        playerId: playerId,
-        rateDisplay: rateDisplay,
-        totalAmount: totalAmount,
-        onCancel: () => Navigator.of(sheetContext).pop(),
-        onConfirm: () {
-          Navigator.of(sheetContext).pop();
-          _submitCharge(
-            playerId: playerId,
-            package: package,
-            totalAmount: totalAmount,
-          );
-        },
-      ),
+    OrderReviewDialog.show(
+      context,
+      serviceName: widget.game.name,
+      categoryName: package.name,
+      targetValue: playerId,
+      amount: '${package.roundedPrice}',
+      rateDisplay: rateDisplay,
+      totalCost: totalAmount.toDouble(),
+      serviceHeader: 'اللعبة',
+      categoryHeader: 'الفئة',
+      targetHeader: 'معرف اللاعب',
+      accentColor: StarTheme.primaryBerry,
+      showSmsButton: false,
+      onConfirm: () {
+        _submitCharge(
+          playerId: playerId,
+          package: package,
+          totalAmount: totalAmount,
+        );
+      },
     );
   }
 
@@ -458,7 +472,7 @@ class _GamePackagesScreenState extends State<GamePackagesScreen> {
 
     final opDigits = (10000000 + Random().nextInt(90000000)).toString();
     final webhookUrl =
-        'https://alqahoum2.vercel.app/api/webhook?userId=${user.uid}&uid=${user.uid}&transid=$opDigits';
+        'https://wefaq2.vercel.app/api/webhook?userId=${user.uid}&uid=${user.uid}&transid=$opDigits';
 
     setState(() => _isBusy = true);
     AppLoadingOverlay.show(context, message: 'جاري تنفيذ طلب الشحن...');
@@ -481,25 +495,31 @@ class _GamePackagesScreenState extends State<GamePackagesScreen> {
         },
       );
 
-      const apiUrl = 'https://star26.vercel.app/api/external/v1/games';
-      const apiKey = 'star_27cwiz9sw1ehc7t38svv9am';
+      final idToken =
+          await FirebaseAuth.instance.currentUser?.getIdToken() ?? '';
+      const proxyUrl = 'https://wefaq2.vercel.app/api/star-proxy';
 
       http.Response? response;
       try {
         response = await http
             .post(
-              Uri.parse(apiUrl),
+              Uri.parse(proxyUrl),
               headers: {
-                'Authorization': 'Bearer $apiKey',
+                if (idToken.isNotEmpty) 'Authorization': 'Bearer $idToken',
                 'Content-Type': 'application/json',
               },
               body: jsonEncode({
-                'action': 'pay',
-                'game': widget.game.id,
-                'playerId': playerId,
-                'packageCode': package.code,
-                'transid': opDigits,
-                'backurl': webhookUrl,
+                'target': 'external',
+                'method': 'POST',
+                'path': '/api/external/v1/games',
+                'body': {
+                  'action': 'pay',
+                  'game': widget.game.id,
+                  'playerId': playerId,
+                  'packageCode': package.code,
+                  'transid': opDigits,
+                  'backurl': webhookUrl,
+                },
               }),
             )
             .timeout(const Duration(seconds: 30));
@@ -903,256 +923,3 @@ class _GamePackagesScreenState extends State<GamePackagesScreen> {
   }
 }
 
-class _GameConfirmationSheet extends StatelessWidget {
-  final GameItem game;
-  final GamePackage package;
-  final String playerId;
-  final String rateDisplay;
-  final int totalAmount;
-  final VoidCallback onCancel;
-  final VoidCallback onConfirm;
-
-  const _GameConfirmationSheet({
-    required this.game,
-    required this.package,
-    required this.playerId,
-    required this.rateDisplay,
-    required this.totalAmount,
-    required this.onCancel,
-    required this.onConfirm,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final rows = [
-      MapEntry('اللعبة', game.name),
-      MapEntry('معرف اللاعب', playerId),
-      MapEntry('الفئة', package.name),
-      if (rateDisplay.isNotEmpty) MapEntry('النسبة', rateDisplay),
-      MapEntry('المبلغ الاجمالي', '$totalAmount ر.ي'),
-    ];
-
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(context).bottom,
-          ),
-          child: Stack(
-            clipBehavior: Clip.none,
-            alignment: Alignment.topCenter,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 42),
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.fromLTRB(20, 56, 20, 24),
-                  decoration: const BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'تأكيد مدفوعات',
-                        style: StarTheme.font(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w900,
-                          color: StarTheme.textDark,
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 16),
-                        decoration: BoxDecoration(
-                          color: StarTheme.primaryBerry,
-                          borderRadius: BorderRadius.circular(22),
-                          boxShadow: [
-                            BoxShadow(
-                              color: StarTheme.primaryBerry.withValues(alpha: 0.35),
-                              blurRadius: 16,
-                              offset: const Offset(0, 6),
-                            ),
-                          ],
-                        ),
-                        child: Column(
-                          children: [
-                            Text(
-                              'المبلغ الاجمالي',
-                              style: StarTheme.font(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white.withValues(alpha: 0.9),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              '$totalAmount ر.ي',
-                              textAlign: TextAlign.center,
-                              style: StarTheme.font(
-                                fontSize: 28,
-                                fontWeight: FontWeight.w900,
-                                color: Colors.white,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'ريال يمني',
-                              style: StarTheme.font(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white.withValues(alpha: 0.9),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF3F6FA),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Column(
-                          children: [
-                            for (var index = 0; index < rows.length; index++) ...[
-                              Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 13),
-                                child: Row(
-                                  children: [
-                                    Text(
-                                      rows[index].key,
-                                      style: StarTheme.font(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w800,
-                                        color: StarTheme.textDark,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Align(
-                                        alignment: Alignment.centerLeft,
-                                        child: Text(
-                                          rows[index].value,
-                                          textAlign: TextAlign.left,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: StarTheme.font(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w800,
-                                            color: (rows[index].key == 'النسبة' ||
-                                                    rows[index].key == 'المبلغ الاجمالي')
-                                                ? StarTheme.primaryBerry
-                                                : StarTheme.textDark,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (index < rows.length - 1)
-                                const Divider(height: 1, color: Color(0xFFE5EAF0)),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-
-                      Row(
-                        children: [
-                          Expanded(
-                            flex: 1,
-                            child: SizedBox(
-                              height: 56,
-                              child: TextButton(
-                                onPressed: onCancel,
-                                style: TextButton.styleFrom(
-                                  backgroundColor: const Color(0xFFF3F6FA),
-                                  foregroundColor: StarTheme.textMuted,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(18),
-                                  ),
-                                ),
-                                child: Text(
-                                  'إغلاق',
-                                  style: StarTheme.font(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            flex: 2,
-                            child: SizedBox(
-                              height: 56,
-                              child: FilledButton(
-                                onPressed: onConfirm,
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: StarTheme.primaryBerry,
-                                  foregroundColor: Colors.white,
-                                  elevation: 2,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(18),
-                                  ),
-                                ),
-                                child: Text(
-                                  'تأكيد',
-                                  style: StarTheme.font(
-                                    fontSize: 16.5,
-                                    fontWeight: FontWeight.w900,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              Positioned(
-                top: 0,
-                child: Container(
-                  width: 80,
-                  height: 80,
-                  decoration: BoxDecoration(
-                    color: StarTheme.primaryBerry,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 6),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x18000000),
-                        blurRadius: 10,
-                        offset: Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: const Icon(
-                    Icons.sports_esports_rounded,
-                    color: Colors.white,
-                    size: 38,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}

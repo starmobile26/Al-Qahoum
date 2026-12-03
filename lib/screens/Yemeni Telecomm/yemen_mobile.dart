@@ -168,19 +168,9 @@ class _YemenMobileTabViewState extends State<YemenMobileTabView> {
                                   const EdgeInsets.symmetric(horizontal: 12),
                               child: Row(
                                 children: [
-                                  if (widget.amountController.text.isNotEmpty)
-                                    GestureDetector(
-                                      onTap: () {
-                                        setState(() {
-                                          widget.amountController.clear();
-                                        });
-                                      },
-                                      child: const Icon(
-                                        Icons.cancel,
-                                        color: Color(0xFFD32F2F),
-                                        size: 20,
-                                      ),
-                                    ),
+                                  Icon(Icons.monetization_on_outlined,
+                                      color: widget.primaryColor, size: 22),
+                                  const SizedBox(width: 8),
                                   Expanded(
                                     child: TextField(
                                       controller: widget.amountController,
@@ -206,8 +196,20 @@ class _YemenMobileTabViewState extends State<YemenMobileTabView> {
                                     ),
                                   ),
                                   const SizedBox(width: 8),
-                                  Icon(Icons.monetization_on_outlined,
-                                      color: widget.primaryColor, size: 22),
+                                  GestureDetector(
+                                    onTap: () {
+                                      if (widget.amountController.text.isNotEmpty) {
+                                        setState(() {
+                                          widget.amountController.clear();
+                                        });
+                                      }
+                                    },
+                                    child: const Icon(
+                                      Icons.cancel,
+                                      color: Color(0xFFD32F2F),
+                                      size: 20,
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
@@ -217,10 +219,10 @@ class _YemenMobileTabViewState extends State<YemenMobileTabView> {
                               child: Text(
                                 'صافي خصم الرصيد :',
                                 style: StarTheme.font(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 14,
-                                  color: Colors.black87,
-                                ),
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 14,
+                                    color: Colors.black87,
+                                  ),
                               ),
                             ),
                             const SizedBox(height: 8),
@@ -237,6 +239,9 @@ class _YemenMobileTabViewState extends State<YemenMobileTabView> {
                                   const EdgeInsets.symmetric(horizontal: 12),
                               child: Row(
                                 children: [
+                                  Icon(Icons.monetization_on_outlined,
+                                      color: widget.primaryColor, size: 22),
+                                  const SizedBox(width: 8),
                                   Expanded(
                                     child: TextField(
                                       controller: widget.taxAmountController,
@@ -258,9 +263,6 @@ class _YemenMobileTabViewState extends State<YemenMobileTabView> {
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
-                                  Icon(Icons.monetization_on_outlined,
-                                      color: widget.primaryColor, size: 22),
                                 ],
                               ),
                             ),
@@ -556,8 +558,9 @@ class _YemenMobileTabViewState extends State<YemenMobileTabView> {
 
   Widget _buildPackagesTab() {
     final bool isPostpaid = widget.queryYmMobileType == 'فوترة';
-    final categories =
-        isPostpaid ? kYmPostpaidCategories : kYmPrepaidCategories;
+    final categories = isPostpaid
+        ? getDynamicYmPostpaidCategories()
+        : getDynamicYmPrepaidCategories();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -831,13 +834,12 @@ class _YemenMobileTabViewState extends State<YemenMobileTabView> {
 
   static final _kAlphaNumRegex = RegExp(r'[^a-z0-9]');
   static final _kWhitespaceRegex = RegExp(r'\s+');
-  static final List<YmPackageCategory> _kAllYmCategories = [
-    ...kYmPrepaidCategories,
-    ...kYmPostpaidCategories,
-  ];
-
   Map<String, dynamic>? _matchYmPackage(
       String rawOfferId, String rawOfferName) {
+    final allCategories = [
+      ...getDynamicYmPrepaidCategories(),
+      ...getDynamicYmPostpaidCategories(),
+    ];
     final cleanId =
         rawOfferId.trim().toLowerCase().replaceAll(_kAlphaNumRegex, '');
     final idWithoutA = (cleanId.startsWith('a') && cleanId.length > 1)
@@ -846,7 +848,7 @@ class _YemenMobileTabViewState extends State<YemenMobileTabView> {
     final normName =
         rawOfferName.trim().replaceAll(_kWhitespaceRegex, ' ').toLowerCase();
 
-    for (final cat in _kAllYmCategories) {
+    for (final cat in allCategories) {
       for (final offer in cat.offers) {
         final offType = offer.offertype
             .trim()
@@ -1170,15 +1172,25 @@ class _YemenMobileTabViewState extends State<YemenMobileTabView> {
                       child: SizedBox(
                         width: 24,
                         height: 24,
-                        child: Image.asset(
-                          imageAsset,
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, __, ___) => Icon(
-                            Icons.grid_view_rounded,
-                            color: widget.primaryColor,
-                            size: 18,
-                          ),
-                        ),
+                        child: (imageAsset.startsWith('http://') ||
+                                imageAsset.startsWith('https://'))
+                            ? Image.network(
+                                imageAsset,
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, __, ___) => Image.asset(
+                                  'assets/images/mobel.png',
+                                  fit: BoxFit.contain,
+                                ),
+                              )
+                            : Image.asset(
+                                imageAsset,
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, __, ___) => Icon(
+                                  Icons.grid_view_rounded,
+                                  color: widget.primaryColor,
+                                  size: 18,
+                                ),
+                              ),
                       ),
                     ),
                   ),

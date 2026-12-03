@@ -11,6 +11,16 @@ import 'package:myapp/services/device_service.dart';
 import 'package:myapp/services/notification_service.dart';
 import 'package:myapp/services/telecom_api_service.dart';
 
+class DeviceVerificationRequiredException implements Exception {
+  final Map<String, dynamic> details;
+  DeviceVerificationRequiredException(this.details);
+
+  @override
+  String toString() =>
+      (details['reason'] as String?) ??
+      'لا تمتلك ترخيص للجهاز المستخدم، يرجى تأكيد الجهاز للمتابعة.';
+}
+
 class AuthService {
   AuthService._() {
     _init();
@@ -26,8 +36,15 @@ class AuthService {
 
   final StreamController<bool> _authStateController =
       StreamController<bool>.broadcast();
+  bool _isSigningIn = false;
+  bool _pendingDeviceVerification = false;
 
   void _init() {
+    _auth.authStateChanges().listen((_) {
+      if (!_isSigningIn) {
+        _notifyAuthState();
+      }
+    });
     _notifyAuthState();
   }
 
@@ -39,12 +56,39 @@ class AuthService {
   }
 
   void _notifyAuthState() {
-    _authStateController.add(isLoggedIn);
+    if (!_authStateController.isClosed) {
+      _authStateController.add(isLoggedIn);
+    }
   }
 
   Stream<bool> get authStateChanges => _authStateController.stream;
 
-  bool get isLoggedIn => _isOfflineLoggedIn || _auth.currentUser != null;
+  bool get isLoggedIn =>
+      _isOfflineLoggedIn ||
+      (!_isSigningIn && !_pendingDeviceVerification && _auth.currentUser != null);
+
+  Future<void> completePendingDeviceVerification() async {
+    _pendingDeviceVerification = false;
+    final user = _auth.currentUser;
+    if (user != null) {
+      try {
+        await _ensureUserProfile(user);
+      } catch (e) {
+        if (e.toString().contains('تم حذف الحساب')) {
+          rethrow;
+        }
+        debugPrint('Non-fatal _ensureUserProfile error: $e');
+      }
+      unawaited(NotificationService.instance.syncUserFcmToken(user.uid));
+    }
+    _notifyAuthState();
+  }
+
+  Future<void> cancelPendingDeviceVerification() async {
+    _pendingDeviceVerification = false;
+    await _auth.signOut();
+    _notifyAuthState();
+  }
   bool get isOfflineMode => _isOfflineLoggedIn;
   User? get currentUser => _auth.currentUser;
 
@@ -80,7 +124,7 @@ class AuthService {
         'name': user,
         'fullName': user,
         'phoneNumber': user,
-        'email': email ?? (user.contains('@') ? user : '$user@alqahoum.com'),
+        'email': email ?? (user.contains('@') ? user : '$user@wefaq.com'),
         'balance': 0.0,
         'clientNumber': user,
         'accountNumber': user,
@@ -102,7 +146,7 @@ class AuthService {
     if (trimmed.contains('@')) {
       return trimmed;
     }
-    return '$trimmed@alqahoum.com';
+    return '$trimmed@wefaq.com';
   }
 
   Future<void> signIn({
@@ -129,30 +173,46 @@ class AuthService {
             email = _formatEmail(userPhone);
           }
         }
-      } catch (_) {
-      }
+      } catch (_) {}
     }
 
-    final credential = await _auth.signInWithEmailAndPassword(
-      email: email,
-      password: password.trim(),
-    );
-    final user = credential.user;
-    if (user != null) {
-      final authCheck =
-          await DeviceService.instance.checkDeviceAuthorization(user.uid);
-      if (authCheck['allowed'] != true) {
-        await _auth.signOut();
-        _notifyAuthState();
-        final reason = (authCheck['reason'] as String?) ??
-            'جهاز غير مصرح به. تم إرسال طلب اعتماد لجهازك الرئيسي';
-        throw StateError(reason);
-      }
+    _isSigningIn = true;
+    try {
+      final credential = await _auth.signInWithEmailAndPassword(
+        email: email,
+        password: password.trim(),
+      );
+      final user = credential.user;
+      if (user != null) {
+        final authCheck =
+            await DeviceService.instance.checkDeviceAuthorization(user.uid);
+        if (authCheck['allowed'] != true) {
+          if (authCheck['status'] == 'pending') {
+            _pendingDeviceVerification = true;
+            throw DeviceVerificationRequiredException(authCheck);
+          }
+          await _auth.signOut();
+          final reason = (authCheck['reason'] as String?) ??
+              'جهاز غير مصرح به. تم إرسال طلب اعتماد لجهازك الرئيسي';
+          throw StateError(reason);
+        }
 
-      await _ensureUserProfile(user);
-      unawaited(NotificationService.instance.syncUserFcmToken(user.uid));
+        try {
+          await _ensureUserProfile(user);
+        } catch (e) {
+          // If the account was deleted by admin, _ensureUserProfile already signed out -> rethrow
+          if (e.toString().contains('تم حذف الحساب')) {
+            rethrow;
+          }
+          // Transient Firestore/network error should not leave the user stuck on login screen
+          debugPrint('Non-fatal _ensureUserProfile error during signIn: $e');
+        }
+        unawaited(NotificationService.instance.syncUserFcmToken(user.uid));
+      }
+    } finally {
+      _isSigningIn = false;
+      _notifyAuthState();
     }
-    _notifyAuthState();
   }
 
   Future<Map<String, dynamic>> _ensureUserProfile(User user) async {
@@ -161,9 +221,16 @@ class AuthService {
     final snapshot = await userRef.get();
     if (!snapshot.exists) {
       if (_isDeletingAccount) return {};
+      if (await _hasCompletedDeletion(user.uid)) {
+        _isOfflineLoggedIn = false;
+        _offlineProfile = null;
+        await _auth.signOut();
+        _notifyAuthState();
+        throw StateError('تم حذف الحساب من الإدارة.');
+      }
       final email = user.email ?? '';
-      final phone = email.endsWith('@alqahoum.com')
-          ? email.substring(0, email.length - '@alqahoum.com'.length)
+      final phone = email.endsWith('@wefaq.com')
+          ? email.substring(0, email.length - '@wefaq.com'.length)
           : user.phoneNumber ?? '';
       final name = user.displayName ?? '';
       final accNum = generateAccountNumber();
@@ -208,6 +275,20 @@ class AuthService {
     return profile;
   }
 
+  Future<bool> _hasCompletedDeletion(String uid) async {
+    final snapshot =
+        await _firestore.collection('deleted_accounts').doc('archive').get();
+    final requests = snapshot.data()?['list'];
+    if (requests is! List) return false;
+
+    return requests.any((item) {
+      if (item is! Map) return false;
+      final status = item['status']?.toString();
+      return item['userId']?.toString() == uid &&
+          (status == 'deleting' || status == 'deleted');
+    });
+  }
+
   Future<void> createAccount({
     required String fullName,
     required String phoneNumber,
@@ -220,43 +301,49 @@ class AuthService {
     String? networkLocation,
   }) async {
     final email = _formatEmail(phoneNumber);
-    final credential = await _auth.createUserWithEmailAndPassword(
-      email: email,
-      password: password.trim(),
-    );
-    final user = credential.user;
-    if (user == null) {
-      throw StateError('لم يتم إنشاء مستخدم في Firebase Authentication.');
-    }
-    await user.updateDisplayName(fullName.trim());
-    final accountNumber = generateAccountNumber();
+    _isSigningIn = true;
+    try {
+      final credential = await _auth.createUserWithEmailAndPassword(
+        email: email,
+        password: password.trim(),
+      );
+      final user = credential.user;
+      if (user == null) {
+        throw StateError('لم يتم إنشاء مستخدم في Firebase Authentication.');
+      }
+      await user.updateDisplayName(fullName.trim());
+      final accountNumber = generateAccountNumber();
 
-    await _firestore.collection('users').doc(user.uid).set({
-      'uid': user.uid,
-      'accountNumber': accountNumber,
-      'clientNumber': accountNumber,
-      'name': fullName.trim(),
-      'fullName': fullName.trim(),
-      'email': email,
-      'phoneNumber': phoneNumber.trim(),
-      'city': city ?? district ?? '',
-      'governorate': governorate ?? '',
-      'district': district ?? '',
-      'accountType': accountType,
-      'networkName': networkName ?? '',
-      'networkLocation': networkLocation ?? '',
-      'balance': 0.0,
-      'createdAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
-    unawaited(DeviceService.instance.registerCurrentDevice(
-      userId: user.uid,
-      isPrimary: true,
-      status: 'approved',
-    ));
-    _notifyAuthState();
+      await _firestore.collection('users').doc(user.uid).set({
+        'uid': user.uid,
+        'accountNumber': accountNumber,
+        'clientNumber': accountNumber,
+        'name': fullName.trim(),
+        'fullName': fullName.trim(),
+        'email': email,
+        'phoneNumber': phoneNumber.trim(),
+        'city': city ?? district ?? '',
+        'governorate': governorate ?? '',
+        'district': district ?? '',
+        'accountType': accountType,
+        'networkName': networkName ?? '',
+        'networkLocation': networkLocation ?? '',
+        'balance': 0.0,
+        'createdAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+      unawaited(DeviceService.instance.registerCurrentDevice(
+        userId: user.uid,
+        isPrimary: true,
+        status: 'approved',
+      ));
+    } finally {
+      _isSigningIn = false;
+      _notifyAuthState();
+    }
   }
 
-  Future<Map<String, dynamic>?> findUserByPhoneOrAccount(String phoneOrAccount) async {
+  Future<Map<String, dynamic>?> findUserByPhoneOrAccount(
+      String phoneOrAccount) async {
     final clean = phoneOrAccount.trim();
     if (clean.isEmpty) return null;
 
@@ -303,44 +390,139 @@ class AuthService {
     return null;
   }
 
+  /// Checks whether a user with the same phone number or full name already exists.
+  /// Returns a friendly Arabic error message if a duplicate is found, or null otherwise.
+  Future<String?> checkDuplicateSignup({
+    required String fullName,
+    required String phoneNumber,
+  }) async {
+    final cleanPhone = phoneNumber.trim();
+    final cleanName = fullName.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final email = _formatEmail(cleanPhone);
+
+    try {
+      final results = await Future.wait([
+        _firestore
+            .collection('users')
+            .where('phoneNumber', isEqualTo: cleanPhone)
+            .limit(1)
+            .get(),
+        _firestore
+            .collection('users')
+            .where('email', isEqualTo: email)
+            .limit(1)
+            .get(),
+        _firestore
+            .collection('users')
+            .where('fullName', isEqualTo: cleanName)
+            .limit(1)
+            .get(),
+        _firestore
+            .collection('users')
+            .where('name', isEqualTo: cleanName)
+            .limit(1)
+            .get(),
+      ]);
+
+      if (results[0].docs.isNotEmpty || results[1].docs.isNotEmpty) {
+        return 'رقم الجوال هذا مسجل لدينا مسبقاً، يمكنك تسجيل الدخول مباشرة أو استخدام خيار استعادة كلمة المرور.';
+      }
+      if (results[2].docs.isNotEmpty || results[3].docs.isNotEmpty) {
+        return 'يوجد حساب مسجل بهذا الاسم مسبقاً، يرجى التأكد من الاسم أو تسجيل الدخول إذا كان الحساب تابعاً لك.';
+      }
+    } catch (e) {
+      debugPrint('checkDuplicateSignup error: $e');
+    }
+    return null;
+  }
+
   Future<void> resetPasswordAndSignIn({
     required String phoneOrAccount,
     required String newPassword,
     String? uid,
+    String? otpCode,
+    String? otpToken,
+    String? smsPhone,
   }) async {
     final cleanPhone = phoneOrAccount.trim();
     final cleanPass = newPassword.trim();
     var email = _formatEmail(cleanPhone);
     String targetUid = uid ?? '';
 
-    if (targetUid.isEmpty) {
-      final userDoc = await findUserByPhoneOrAccount(cleanPhone);
-      if (userDoc != null) {
+    final userDoc = await findUserByPhoneOrAccount(cleanPhone);
+    if (userDoc != null) {
+      if (targetUid.isEmpty) {
         targetUid = (userDoc['uid'] ?? userDoc['docId'] ?? '').toString();
-        if (userDoc['email'] != null && userDoc['email'].toString().isNotEmpty) {
-          email = userDoc['email'].toString();
-        }
+      }
+      if (userDoc['email'] != null &&
+          userDoc['email'].toString().trim().isNotEmpty) {
+        email = userDoc['email'].toString().trim();
       }
     }
 
-    try {
-      await http.post(
-        Uri.parse('https://alqahoum2.vercel.app/api/webhook'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'action': 'admin_reset_password',
-          'uid': targetUid,
-          'email': email,
-          'phone': cleanPhone,
-          'newPassword': cleanPass,
-        }),
-      ).timeout(const Duration(seconds: 4));
-    } catch (_) {}
+    bool passwordUpdated = false;
+    String? serverError;
 
-    if (_auth.currentUser != null && (_auth.currentUser!.uid == targetUid || targetUid.isEmpty)) {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('https://wefaq2.vercel.app/api/webhook'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'action': 'admin_reset_password',
+              'uid': targetUid,
+              'email': email,
+              'phone': (smsPhone != null && smsPhone.trim().isNotEmpty)
+                  ? smsPhone.trim()
+                  : cleanPhone,
+              'newPassword': cleanPass,
+              if (otpCode != null && otpCode.isNotEmpty) 'otpCode': otpCode,
+              if (otpToken != null && otpToken.isNotEmpty) 'otpToken': otpToken,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['success'] == true) {
+          passwordUpdated = true;
+          if (decoded['uid'] != null && decoded['uid'].toString().isNotEmpty) {
+            targetUid = decoded['uid'].toString();
+          }
+          if (decoded['email'] != null &&
+              decoded['email'].toString().trim().isNotEmpty) {
+            email = decoded['email'].toString().trim();
+          }
+        } else if (decoded is Map && decoded['message'] != null) {
+          serverError = decoded['message'].toString();
+        }
+      } else {
+        try {
+          final decoded = jsonDecode(res.body);
+          if (decoded is Map && decoded['message'] != null) {
+            serverError = decoded['message'].toString();
+          }
+        } catch (_) {}
+      }
+    } catch (e) {
+      serverError = e.toString();
+    }
+
+    if (!passwordUpdated &&
+        _auth.currentUser != null &&
+        (_auth.currentUser!.uid == targetUid || targetUid.isEmpty)) {
       try {
         await _auth.currentUser!.updatePassword(cleanPass);
+        passwordUpdated = true;
       } catch (_) {}
+    }
+
+    if (!passwordUpdated) {
+      throw StateError(
+        serverError != null && serverError.isNotEmpty
+            ? 'تعذر تحديث كلمة المرور في الخادم ($serverError)'
+            : 'تعذر تحديث كلمة المرور في الخادم، يرجى المحاولة مرة أخرى.',
+      );
     }
 
     if (targetUid.isNotEmpty) {
@@ -352,21 +534,10 @@ class AuthService {
       } catch (_) {}
     }
 
-    try {
-      await signIn(emailOrPhone: cleanPhone, password: cleanPass);
-    } catch (e) {
-      debugPrint('signIn after reset notice: $e');
-      if (targetUid.isNotEmpty) {
-        try {
-          final userSnap = await _firestore.collection('users').doc(targetUid).get();
-          if (userSnap.exists && userSnap.data() != null) {
-            final profile = Map<String, dynamic>.from(userSnap.data()!);
-            await cacheUserProfile(profile);
-            await enterOfflineMode(user: cleanPhone, email: email);
-          }
-        } catch (_) {}
-      }
-    }
+    // Sign in directly to the real Firebase Auth account using its resolved email
+    _isOfflineLoggedIn = false;
+    _offlineProfile = null;
+    await signIn(emailOrPhone: email, password: cleanPass);
 
     try {
       final hasBio = await BiometricService.instance.hasSavedPassword();
@@ -406,7 +577,8 @@ class AuthService {
         throw StateError('تعذر قراءة بيانات الحساب من Firebase.');
       }
       if (!profile.containsKey('balance') ||
-          !RegExp(r'^15\d{7}$').hasMatch(profile['accountNumber']?.toString() ?? '')) {
+          !RegExp(r'^15\d{7}$')
+              .hasMatch(profile['accountNumber']?.toString() ?? '')) {
         if (_isDeletingAccount) return <String, dynamic>{};
         return _ensureUserProfile(user);
       }
@@ -432,7 +604,8 @@ class AuthService {
     final profile = snapshot.data();
     if (profile == null ||
         !profile.containsKey('balance') ||
-        !RegExp(r'^15\d{7}$').hasMatch(profile['accountNumber']?.toString() ?? '')) {
+        !RegExp(r'^15\d{7}$')
+            .hasMatch(profile['accountNumber']?.toString() ?? '')) {
       return _ensureUserProfile(user);
     }
     unawaited(cacheUserProfile(profile));
@@ -441,26 +614,39 @@ class AuthService {
 
   Map<String, dynamic> _normalizeTransaction(Map raw) {
     final m = Map<String, dynamic>.from(raw);
-    final id = (m['id'] ?? m['transactionId'] ?? m['operationId'] ?? m['transid'] ?? '').toString();
-    final t = (m['t'] ?? m['transactionType'] ?? m['operationType'] ?? 'عملية').toString();
+    final id = (m['id'] ??
+            m['transactionId'] ??
+            m['operationId'] ??
+            m['transid'] ??
+            '')
+        .toString();
+    final t = (m['t'] ?? m['transactionType'] ?? m['operationType'] ?? 'عملية')
+        .toString();
     final a = m['a'] ?? m['amount'] ?? 0;
     final pb = m['pb'] ?? m['previousBalance'] ?? 0;
     final nb = m['nb'] ?? m['newBalance'] ?? 0;
-    final d = (m['d'] ?? m['date'] ?? m['transactionDate'] ?? m['createdAt'] ?? '').toString();
+    final d =
+        (m['d'] ?? m['date'] ?? m['transactionDate'] ?? m['createdAt'] ?? '')
+            .toString();
     final s = (m['s'] ?? m['status'] ?? 'completed').toString();
     final net = (m['net'] ?? m['network'] ?? m['networkName'] ?? '').toString();
     final cat = (m['cat'] ?? m['category'] ?? m['className'] ?? '').toString();
     final card = (m['card'] ?? m['cardNumber'] ?? '').toString();
-    final ph = (m['ph'] ?? m['phone'] ?? m['targetPhone'] ?? m['targetNumber'] ?? '').toString();
+    final ph =
+        (m['ph'] ?? m['phone'] ?? m['targetPhone'] ?? m['targetNumber'] ?? '')
+            .toString();
     final note = (m['note'] ?? m['notes'] ?? '').toString();
-    final rcpt = (m['rcpt'] ?? m['receiptNumber'] ?? (card.isNotEmpty ? card : id)).toString();
+    final rcpt =
+        (m['rcpt'] ?? m['receiptNumber'] ?? (card.isNotEmpty ? card : id))
+            .toString();
     final readiness = (m['r'] ??
             m['readiness'] ??
             ((s == 'completed' || s == 'جاهز')
                 ? 'جاهز'
                 : (s == 'pending' ? 'قيد الانتظار' : 'غير جاهز')))
         .toString();
-    final failReason = (m['fail_reason'] ?? m['failureReason'] ?? '').toString();
+    final failReason =
+        (m['fail_reason'] ?? m['failureReason'] ?? '').toString();
     final transid = (m['transid'] ?? id).toString();
 
     return <String, dynamic>{
@@ -494,7 +680,7 @@ class AuthService {
     };
   }
 
-  Stream<List<Map<String, dynamic>>> watchTransactions({int limit = 10}) {
+  Stream<List<Map<String, dynamic>>> watchTransactions({int? limit}) {
     final user = _auth.currentUser;
     if (user == null) {
       if (_isOfflineLoggedIn) {
@@ -522,7 +708,8 @@ class AuthService {
                 final norm = _normalizeTransaction(item);
                 if (norm.isNotEmpty) {
                   transactions.add(norm);
-                  if (norm['status'] == 'pending' || norm['readiness'] == 'قيد الانتظار') {
+                  if (norm['status'] == 'pending' ||
+                      norm['readiness'] == 'قيد الانتظار') {
                     hasPending = true;
                   }
                 }
@@ -539,10 +726,11 @@ class AuthService {
             final leftDate = _transactionDate(left);
             final cmp = rightDate.compareTo(leftDate);
             if (cmp != 0) return cmp;
-            return (right['id']?.toString() ?? '').compareTo(left['id']?.toString() ?? '');
+            return (right['id']?.toString() ?? '')
+                .compareTo(left['id']?.toString() ?? '');
           });
 
-          if (limit > 0 && transactions.length > limit) {
+          if (limit != null && limit > 0 && transactions.length > limit) {
             return transactions.take(limit).toList();
           }
           return transactions;
@@ -585,9 +773,12 @@ class AuthService {
         final transid = (item['transid'] ?? item['id'] ?? '').toString();
         final cleanTid = transid.replaceAll(RegExp(r'\D'), '');
 
-        if ((status == 'pending' || readiness == 'قيد الانتظار') && cleanTid.length >= 8) {
+        if ((status == 'pending' || readiness == 'قيد الانتظار') &&
+            cleanTid.length >= 8) {
           final sName = (item['op'] ?? item['t'] ?? 'عملية سداد').toString();
-          final itemCat = (item['cat'] ?? item['category'] ?? item['type'] ?? '').toString();
+          final itemCat =
+              (item['cat'] ?? item['category'] ?? item['type'] ?? '')
+                  .toString();
           if (sName.contains('تغذية') ||
               sName.contains('إيداع') ||
               itemCat.contains('إيداع') ||
@@ -599,11 +790,15 @@ class AuthService {
           if (now.difference(date).inSeconds < 15) continue;
 
           try {
-            final statusRes = await TelecomApiService.instance.queryStatus(cleanTid);
+            final statusRes =
+                await TelecomApiService.instance.queryStatus(cleanTid);
             final amt = (item['a'] ?? item['amount'] ?? 0) is num
                 ? ((item['a'] ?? item['amount']) as num).toDouble()
-                : double.tryParse((item['a'] ?? item['amount'] ?? 0).toString()) ?? 0.0;
-            final opId = (item['id'] ?? item['operationId'] ?? cleanTid).toString();
+                : double.tryParse(
+                        (item['a'] ?? item['amount'] ?? 0).toString()) ??
+                    0.0;
+            final opId =
+                (item['id'] ?? item['operationId'] ?? cleanTid).toString();
 
             if (statusRes.isSuccess) {
               await updateTransactionStatus(
@@ -611,14 +806,17 @@ class AuthService {
                 operationId: opId,
                 status: 'completed',
                 readiness: 'جاهز',
-                notes: statusRes.resultDesc.isNotEmpty ? statusRes.resultDesc : 'تم التنفيذ بنجاح',
+                notes: statusRes.resultDesc.isNotEmpty
+                    ? statusRes.resultDesc
+                    : 'تم التنفيذ بنجاح',
                 preparationDate: DateTime.now(),
                 notifyUser: true,
               );
             } else if (statusRes.isFailed) {
               final reason = statusRes.resultDesc.isNotEmpty
                   ? statusRes.resultDesc
-                  : (statusRes.raw['message']?.toString() ?? 'فشلت العملية لدى المزود');
+                  : (statusRes.raw['message']?.toString() ??
+                      'فشلت العملية لدى المزود');
               await refundFailedTransaction(
                 transId: cleanTid,
                 operationId: opId,
@@ -682,6 +880,89 @@ class AuthService {
     return <Map<String, dynamic>>[];
   }
 
+  /// إرجاع آخر عملية منفذة لرقم هاتف أو حساب مستهدف
+  Future<Map<String, dynamic>?> getLastTransactionForTarget(
+      String target) async {
+    final cleanTarget = target.replaceAll(RegExp(r'\D'), '');
+    if (cleanTarget.isEmpty) return null;
+
+    final all = await fetchAllUserTransactions();
+    for (final tx in all) {
+      final category =
+          (tx['category'] ?? tx['cat'] ?? '').toString().trim().toLowerCase();
+      final type =
+          (tx['transactionType'] ?? tx['t'] ?? tx['operationType'] ?? '')
+              .toString()
+              .toLowerCase();
+      final operation = (tx['op'] ?? tx['networkName'] ?? tx['net'] ?? '')
+          .toString()
+          .toLowerCase();
+      final note = (tx['notes'] ?? tx['note'] ?? '').toString().toLowerCase();
+      final combined = '$type $operation $category $note';
+
+      final isNotRecharge = combined.contains('تغذية') ||
+          combined.contains('إيداع') ||
+          combined.contains('ايداع') ||
+          combined.contains('تحويل') ||
+          combined.contains('استلام') ||
+          combined.contains('سحب') ||
+          combined.contains('مبلغ تأمين') ||
+          combined.contains('نقداً') ||
+          combined.contains('كاش') ||
+          combined.contains('deposit') ||
+          combined.contains('كهرباء') ||
+          combined.contains('ماء') ||
+          combined.contains('لعبة') ||
+          combined.contains('ألعاب');
+
+      final isRecharge = type.contains('شحن') ||
+          type.contains('سداد') ||
+          type.contains('باقة') ||
+          type.contains('فوري') ||
+          category.contains('رصيد') ||
+          category.contains('باقة') ||
+          category.contains('فوري');
+
+      final isSupportedTelecom = const [
+        'يمن موبايل',
+        'يو',
+        'you',
+        'سبافون',
+        'سبأفون',
+        'واي',
+        'يمن فورجي',
+        'يمن 4g',
+        'فورجي',
+        'عدن نت',
+        'الهاتف الثابت',
+        'الانترنت الأرضي',
+        'الإنترنت الأرضي',
+        'ايمن نت',
+        'إيمن نت',
+      ].any(operation.contains);
+
+      if (!isRecharge || isNotRecharge || !isSupportedTelecom) {
+        continue;
+      }
+
+      final phone = (tx['targetPhone'] ??
+              tx['recipientPhoneNumber'] ??
+              tx['phone'] ??
+              tx['ph'] ??
+              tx['recipientAccount'] ??
+              '')
+          .toString()
+          .replaceAll(RegExp(r'\D'), '');
+      if (phone.isNotEmpty &&
+          (phone == cleanTarget ||
+              phone.endsWith(cleanTarget) ||
+              cleanTarget.endsWith(phone))) {
+        return tx;
+      }
+    }
+    return null;
+  }
+
   Future<void> updateTransactionStatus({
     required String transId,
     String? operationId,
@@ -719,7 +1000,11 @@ class AuthService {
             final id = item['id']?.toString() ?? '';
             final rcpt = item['rcpt']?.toString() ?? '';
             final tid = item['transid']?.toString() ?? '';
-            if (id == opId || id == transId || rcpt == opId || rcpt == transId || (tid.isNotEmpty && tid == transId)) {
+            if (id == opId ||
+                id == transId ||
+                rcpt == opId ||
+                rcpt == transId ||
+                (tid.isNotEmpty && tid == transId)) {
               final updatedItem = Map<String, dynamic>.from(item);
               final oldStatus = updatedItem['s']?.toString() ?? '';
               updatedItem['s'] = status;
@@ -753,7 +1038,10 @@ class AuthService {
                   (updatedItem['cat'] ?? '').toString().contains('إيداع') ||
                   (updatedItem['type'] ?? '').toString().contains('deposit');
 
-              if (notifyUser && oldStatus == 'pending' && (status == 'completed' || status == 'جاهز') && !isDeposit) {
+              if (notifyUser &&
+                  oldStatus == 'pending' &&
+                  (status == 'completed' || status == 'جاهز') &&
+                  !isDeposit) {
                 unawaited(NotificationService.instance.notifyOperationCompleted(
                   user.uid,
                   operationId: opId.isNotEmpty ? opId : transId,
@@ -790,7 +1078,10 @@ class AuthService {
       if (query.docs.isNotEmpty) {
         await query.docs.first.reference.update({
           'status': status,
-          'readiness': readiness ?? (status == 'completed' ? 'جاهز' : (status == 'pending' ? 'قيد الانتظار' : 'غير جاهز')),
+          'readiness': readiness ??
+              (status == 'completed'
+                  ? 'جاهز'
+                  : (status == 'pending' ? 'قيد الانتظار' : 'غير جاهز')),
           if (notes != null && notes.isNotEmpty) 'notes': notes,
           if (preparationDate != null)
             'preparationDate': Timestamp.fromDate(preparationDate),
@@ -806,13 +1097,59 @@ class AuthService {
       if (query2.docs.isNotEmpty) {
         await query2.docs.first.reference.update({
           'status': status,
-          'readiness': readiness ?? (status == 'completed' ? 'جاهز' : (status == 'pending' ? 'قيد الانتظار' : 'غير جاهز')),
+          'readiness': readiness ??
+              (status == 'completed'
+                  ? 'جاهز'
+                  : (status == 'pending' ? 'قيد الانتظار' : 'غير جاهز')),
           if (notes != null && notes.isNotEmpty) 'notes': notes,
           if (preparationDate != null)
             'preparationDate': Timestamp.fromDate(preparationDate),
         });
       }
     } catch (_) {}
+  }
+
+  static const _walletApiUrl = 'https://wefaq2.vercel.app/api/wallet';
+
+  Future<Map<String, dynamic>> _callWalletApi(
+      Map<String, dynamic> payload) async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      throw StateError('يجب تسجيل الدخول لتنفيذ هذه العملية.');
+    }
+    final idToken = await user.getIdToken();
+    if (idToken == null || idToken.isEmpty) {
+      throw StateError('تعذر التحقق من جلسة الدخول. يرجى إعادة تسجيل الدخول.');
+    }
+
+    final response = await http
+        .post(
+          Uri.parse(_walletApiUrl),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $idToken',
+          },
+          body: jsonEncode(payload),
+        )
+        .timeout(const Duration(seconds: 30));
+
+    Map<String, dynamic> data = {};
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        data = decoded;
+      }
+    } catch (_) {}
+
+    if (response.statusCode >= 400 || data['ok'] != true) {
+      final msg = data['error']?.toString();
+      throw StateError(
+        (msg != null && msg.isNotEmpty)
+            ? msg
+            : 'تعذر تنفيذ العملية المالية (${response.statusCode}).',
+      );
+    }
+    return data;
   }
 
   Future<void> refundFailedTransaction({
@@ -827,61 +1164,21 @@ class AuthService {
     if (user == null) return;
     final opId = operationId ?? transId;
 
-    final userRef = _firestore.collection('users').doc(user.uid);
-    final historyRef = userRef.collection('transactions').doc('history');
     String detectedService = serviceName ?? 'عملية سداد';
-
-    await _firestore.runTransaction((transaction) async {
-      final userSnap = await transaction.get(userRef);
-      final historySnap = await transaction.get(historyRef);
-
-      if (!userSnap.exists) return;
-
-      final currentBalance =
-          (userSnap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
-      final newBalance = currentBalance + amount;
-
-      transaction.update(userRef, {'balance': newBalance});
-
-      if (historySnap.exists && historySnap.data()?['list'] is List) {
-        final list = List<dynamic>.from(historySnap.data()!['list'] as List);
-        bool found = false;
-        for (int i = 0; i < list.length; i++) {
-          final item = list[i];
-          if (item is Map) {
-            final id = item['id']?.toString() ?? '';
-            final rcpt = item['rcpt']?.toString() ?? '';
-            final tid = item['transid']?.toString() ?? '';
-            if (id == opId ||
-                id == transId ||
-                rcpt == opId ||
-                rcpt == transId ||
-                (tid.isNotEmpty && tid == transId)) {
-              final updatedItem = Map<String, dynamic>.from(item);
-              updatedItem['s'] = 'failed';
-              updatedItem['r'] = 'غير جاهز';
-              final oldNote = updatedItem['note']?.toString() ?? '';
-              updatedItem['note'] = oldNote.isNotEmpty
-                  ? '$oldNote - تعذر التنفيذ: $reason'
-                  : 'تعذر التنفيذ: $reason';
-              updatedItem['nb'] = newBalance;
-              list[i] = updatedItem;
-              found = true;
-              if (serviceName == null && updatedItem['t'] != null) {
-                detectedService = updatedItem['t'].toString();
-              }
-              break;
-            }
-          }
-        }
-        if (found) {
-          transaction.update(historyRef, {
-            'list': list,
-            'lastUpdated': FieldValue.serverTimestamp(),
-          });
-        }
-      }
+    final res = await _callWalletApi({
+      'action': 'refund',
+      'transId': transId,
+      'operationId': opId,
+      'amount': amount,
+      'reason': reason,
+      if (serviceName != null) 'serviceName': serviceName,
     });
+    if (serviceName == null && res['serviceName'] != null) {
+      detectedService = res['serviceName'].toString();
+    }
+    if (res['alreadyRefunded'] == true) return;
+
+    final userRef = _firestore.collection('users').doc(user.uid);
 
     try {
       final txCollection = userRef.collection('transactions');
@@ -929,12 +1226,13 @@ class AuthService {
     required double amount,
     required String reason,
     String? serviceName,
-  }) => refundFailedTransaction(
-    transId: transId,
-    amount: amount,
-    reason: reason,
-    serviceName: serviceName,
-  );
+  }) =>
+      refundFailedTransaction(
+        transId: transId,
+        amount: amount,
+        reason: reason,
+        serviceName: serviceName,
+      );
 
   Future<void> deductBalanceAndRecordTransaction({
     required double amount,
@@ -949,80 +1247,16 @@ class AuthService {
       throw StateError('مبلغ العملية غير صالح.');
     }
 
-    final userRef = _firestore.collection('users').doc(user.uid);
-
-    await _firestore.runTransaction((transaction) async {
-      final snapshot = await transaction.get(userRef);
-      if (!snapshot.exists) {
-        throw StateError('بيانات الحساب غير موجودة.');
-      }
-      final data = snapshot.data() ?? {};
-      final currentBalance = (data['balance'] as num?)?.toDouble() ?? 0.0;
-
-      if (currentBalance < amount || currentBalance <= 0) {
-        throw StateError(
-          'رصيدك الحالي (${currentBalance.toStringAsFixed(2)} ريال) لا يكفي لتنفيذ العملية بقيمة (${amount.toStringAsFixed(2)} ريال). يرجى شحن الرصيد أولاً.',
-        );
-      }
-
-      final newBalance = currentBalance - amount;
-      transaction.update(userRef, {
-        'balance': newBalance,
-      });
-
-      final historyRef = userRef.collection('transactions').doc('history');
-      final txId = (extraData['transactionId'] ?? extraData['operationId'] ?? (10000000 + Random().nextInt(90000000))).toString();
-      final status = (extraData['status'] ?? 'completed').toString();
-      final readiness = (extraData['readiness'] ??
-              ((status == 'completed' || status == 'جاهز')
-                  ? 'جاهز'
-                  : (status == 'pending' ? 'قيد الانتظار' : 'غير جاهز')))
-          .toString();
-      final historyEntry = <String, dynamic>{
-        'id': txId,
-        't': transactionType,
-        'a': amount,
-        'pb': currentBalance,
-        'nb': newBalance,
-        'd': DateTime.now().toIso8601String(),
-        's': status,
-        'r': readiness,
-        if (extraData['recipientName']?.toString().isNotEmpty == true)
-          'recipientName': extraData['recipientName'].toString(),
-        if (extraData['subscriberName']?.toString().isNotEmpty == true)
-          'subscriberName': extraData['subscriberName'].toString(),
-        if (extraData['recipientAccount']?.toString().isNotEmpty == true)
-          'recipientAccount': extraData['recipientAccount'].toString(),
-        if (extraData['senderName']?.toString().isNotEmpty == true)
-          'senderName': extraData['senderName'].toString(),
-        if ((extraData['operationType'] ?? extraData['operatorName'])?.toString().isNotEmpty == true)
-          'op': (extraData['operationType'] ?? extraData['operatorName']).toString(),
-        if ((extraData['networkName'] ?? extraData['network'])?.toString().isNotEmpty == true)
-          'net': (extraData['networkName'] ?? extraData['network']).toString(),
-        if ((extraData['itemType'] ?? extraData['className'] ?? extraData['category'])?.toString().isNotEmpty == true)
-          'cat': (extraData['itemType'] ?? extraData['className'] ?? extraData['category']).toString(),
-        if ((extraData['cardNumber'] ?? extraData['card'])?.toString().isNotEmpty == true)
-          'card': (extraData['cardNumber'] ?? extraData['card']).toString(),
-        if ((extraData['cardPassword'] ?? extraData['pwd'] ?? extraData['password'])?.toString().isNotEmpty == true)
-          'pwd': (extraData['cardPassword'] ?? extraData['pwd'] ?? extraData['password']).toString(),
-        if ((extraData['phone'] ?? extraData['targetPhone'] ?? extraData['targetNumber'] ?? extraData['recipientPhoneNumber'])?.toString().isNotEmpty == true)
-          'ph': (extraData['phone'] ?? extraData['targetPhone'] ?? extraData['targetNumber'] ?? extraData['recipientPhoneNumber']).toString(),
-        if ((extraData['notes'] ?? extraData['note'])?.toString().isNotEmpty == true)
-          'note': (extraData['notes'] ?? extraData['note']).toString(),
-        if (extraData['receiptNumber']?.toString().isNotEmpty == true && extraData['receiptNumber'].toString() != txId)
-          'rcpt': extraData['receiptNumber'].toString(),
-        if (extraData['transid']?.toString().isNotEmpty == true)
-          'transid': extraData['transid'].toString(),
-      };
-      transaction.set(historyRef, {
-        'lastUpdated': FieldValue.serverTimestamp(),
-        'schema': 'compact_v1',
-        'list': FieldValue.arrayUnion([historyEntry]),
-      }, SetOptions(merge: true));
+    await _callWalletApi({
+      'action': 'deduct',
+      'amount': amount,
+      'transactionType': transactionType,
+      'extraData': extraData,
     });
 
     try {
-      if (transactionType.contains('تحويل') || transactionType.contains('حوالة')) {
+      if (transactionType.contains('تحويل') ||
+          transactionType.contains('حوالة')) {
         final recipient = extraData['recipientName'] ??
             extraData['targetAccount'] ??
             extraData['recipient'] ??
@@ -1037,8 +1271,56 @@ class AuthService {
     } catch (_) {}
   }
 
+  Future<Map<String, dynamic>> transferToSubscriber({
+    required double amount,
+    required String recipientUid,
+    required String recipientAccount,
+    required String recipientName,
+    required String recipientPhone,
+    required String note,
+    required String opId,
+  }) async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      throw StateError('يجب تسجيل الدخول لتنفيذ هذه العملية.');
+    }
+    if (amount <= 0) {
+      throw StateError('مبلغ التحويل غير صالح.');
+    }
+    if (recipientUid.trim().isEmpty) {
+      throw StateError('تعذر تحديد حساب المستلم.');
+    }
+
+    final result = await _callWalletApi({
+      'action': 'transfer',
+      'amount': amount,
+      'recipientUid': recipientUid.trim(),
+      'recipientAccount': recipientAccount,
+      'recipientName': recipientName,
+      'recipientPhone': recipientPhone,
+      'note': note,
+      'opId': opId,
+    });
+
+    try {
+      unawaited(NotificationService.instance.notifyTransfer(
+        user.uid,
+        amount: amount,
+        recipient: recipientName.isNotEmpty ? recipientName : recipientAccount,
+      ));
+    } catch (_) {}
+
+    return result;
+  }
+
   DateTime _transactionDate(Map<String, dynamic> transaction) {
-    for (final field in ['d', 'transactionDate', 'timestamp', 'createdAt', 'date']) {
+    for (final field in [
+      'd',
+      'transactionDate',
+      'timestamp',
+      'createdAt',
+      'date'
+    ]) {
       final value = transaction[field];
       if (value == null) continue;
       if (value is Timestamp) return value.toDate();
@@ -1130,4 +1412,3 @@ class AuthService {
     _notifyAuthState();
   }
 }
-

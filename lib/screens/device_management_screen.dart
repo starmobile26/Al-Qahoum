@@ -26,7 +26,6 @@ class _DeviceManagementScreenState extends State<DeviceManagementScreen> {
     if (mounted) {
       setState(() => _currentDeviceId = id);
     }
-    await DeviceService.instance.registerCurrentDevice();
   }
 
   Future<void> _confirmDeleteDevice(

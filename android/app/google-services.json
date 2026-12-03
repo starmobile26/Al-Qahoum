@@ -1,21 +1,21 @@
 {
   "project_info": {
-    "project_number": "755472819040",
-    "project_id": "al-qahoum",
-    "storage_bucket": "al-qahoum.firebasestorage.app"
+    "project_number": "814231085248",
+    "project_id": "wafaq-40a74",
+    "storage_bucket": "wafaq-40a74.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:755472819040:android:2d93e49798b60344117405",
+        "mobilesdk_app_id": "1:814231085248:android:106e44e9e85a667806cd25",
         "android_client_info": {
-          "package_name": "com.alqahoom.payment"
+          "package_name": "com.wefaq.app"
         }
       },
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyDGni5MZHZTzmenWIL5qJQf-eJym86l6ec"
+          "current_key": "AIzaSyAkFkVUFR9ztMLSAYvrdZyV6WnXtRcStSQ"
         }
       ],
       "services": {

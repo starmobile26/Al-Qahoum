@@ -49,7 +49,7 @@ class BiometricService {
 
       return await _auth.authenticate(
         localizedReason: reason ??
-            'يرجى تأكيد هويتك باستخدام بصمة الإصبع أو الوجه للدخول إلى تطبيق القحوم للسداد الإلكتروني',
+            'يرجى تأكيد هويتك باستخدام بصمة الإصبع أو الوجه للدخول إلى تطبيق وفاق للسداد الإلكتروني',
         options: const AuthenticationOptions(
           biometricOnly: false,
           stickyAuth: true,

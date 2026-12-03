@@ -81,7 +81,7 @@ class BankFeedItem {
         nameLower.contains('كاش') ||
         nameLower.contains('فلوسك') ||
         nameLower.contains('جوالي')) {
-      color = const Color(0xFFB20443); // بيري القحوم
+      color = const Color(0xFFA91919); // بيري وفاق
     } else {
       const palette = [
         Color(0xFF00A859), // Green
@@ -90,7 +90,7 @@ class BankFeedItem {
         Color(0xFF557B18), // Olive
         Color(0xFFB45309), // Amber
         Color(0xFF7E22CE), // Purple
-        Color(0xFFB20443), // Berry
+        Color(0xFFA91919), // Berry
       ];
       final idx = (id.hashCode.abs()) % palette.length;
       color = palette[idx];

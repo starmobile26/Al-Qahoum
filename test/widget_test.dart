@@ -111,7 +111,7 @@ void main() {
         headers: const {'content-type': 'application/json; charset=utf-8'},
       );
     });
-    final api = StarMobileApiService(client: client, apiKey: 'test-key');
+    final api = StarMobileApiService(client: client);
 
     final networks = await api.fetchNetworks();
     final classes = await api.fetchClasses(networks.single.id);

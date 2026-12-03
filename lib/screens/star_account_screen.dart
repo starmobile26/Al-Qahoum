@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:myapp/screens/add_network_screen.dart';
@@ -8,11 +7,9 @@ import 'package:myapp/screens/about_us_screen.dart';
 import 'package:myapp/utils/app_toast.dart';
 import 'package:myapp/screens/privacy_policy_screen.dart';
 import 'package:myapp/screens/technical_support_screen.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:myapp/screens/star_login_screen.dart';
 import 'package:myapp/screens/device_management_screen.dart';
+import 'package:myapp/services/app_config_service.dart';
 import 'package:myapp/services/auth_service.dart';
 import 'package:myapp/services/biometric_service.dart';
 import 'package:myapp/theme/star_theme.dart';
@@ -35,11 +32,30 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
   bool _isBioEnabled = false;
   bool _isTxBioEnabled = false;
   bool _isLoading = false;
+  String? _avatarBase64;
 
   @override
   void initState() {
     super.initState();
     _loadBiometricSettings();
+    _loadLocalAvatar();
+  }
+
+  @override
+  void didUpdateWidget(covariant StarAccountScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _loadLocalAvatar();
+  }
+
+  Future<void> _loadLocalAvatar() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final uid = AuthService.instance.currentUser?.uid ?? 'guest';
+      final avatar = prefs.getString('local_profile_avatar_b64_$uid');
+      if (mounted && avatar != _avatarBase64) {
+        setState(() => _avatarBase64 = avatar);
+      }
+    } catch (_) {}
   }
 
   Future<void> _loadBiometricSettings() async {
@@ -67,7 +83,7 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
     final user = AuthService.instance.currentUser;
     final p = widget.profile['phoneNumber']?.toString();
     if (p != null && p.trim().isNotEmpty) return p.trim();
-    final mail = user?.email?.replaceAll('@alqahoum.com', '');
+    final mail = user?.email?.replaceAll('@wefaq.com', '');
     if (mail != null && mail.trim().isNotEmpty) return mail.trim();
     return '770326828';
   }
@@ -299,220 +315,6 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
     );
   }
 
-  Future<void> _handleDeleteAccount() async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-
-    setState(() => _isLoading = true);
-    DocumentSnapshot<Map<String, dynamic>>? userSnap;
-    try {
-      userSnap = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(user.uid)
-          .get();
-    } catch (_) {}
-
-    if (mounted) setState(() => _isLoading = false);
-
-    final userData = userSnap?.data() ?? widget.profile;
-    final balance = (userData['balance'] as num?)?.toDouble() ?? 0.0;
-
-    if (balance > 0) {
-      if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => Directionality(
-          textDirection: TextDirection.rtl,
-          child: Dialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(28),
-            ),
-            backgroundColor: Colors.white,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 26),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 64,
-                    height: 64,
-                    decoration: BoxDecoration(
-                      color: Colors.red.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: const Icon(
-                      Icons.account_balance_wallet_rounded,
-                      color: Colors.red,
-                      size: 32,
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  Text(
-                    'تنبيه رصيد المحفظة',
-                    textAlign: TextAlign.center,
-                    style: StarTheme.font(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
-                      color: StarTheme.textDark,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'لايمكن حذف الحساب ورصيد المحفظة غير مصفر . يرجى تصفية أو استخدام رصيد المحفظة أولاً',
-                    textAlign: TextAlign.center,
-                    style: StarTheme.font(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      height: 1.6,
-                      color: const Color(0xFFE11D48),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  FilledButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: StarTheme.primaryBerry,
-                      minimumSize: const Size.fromHeight(48),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                    child: Text(
-                      'حسناً',
-                      style: StarTheme.font(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-      return;
-    }
-
-    if (!mounted) return;
-
-    final confirmed = await _showConfirmDialog(
-      icon: Icons.delete_forever_rounded,
-      title: 'هل انت متأكد من حذف حسابك نهائياً ؟',
-      message: 'سيتم مسح حسابك وبياناتك بالكامل من النظام ولن تتمكن من الدخول مجدداً.',
-      confirmText: 'موافق',
-      cancelText: 'رجوع',
-      confirmColor: const Color(0xFFE11D48),
-    );
-
-    if (confirmed != true) return;
-
-    setState(() => _isLoading = true);
-
-    try {
-      final uid = user.uid;
-
-      AuthService.instance.markAccountDeleting();
-
-      final deletedRecord = <String, dynamic>{
-        'userId': uid,
-        'fullName': (userData['fullName'] ?? userData['name'] ?? widget.profile['name'] ?? '').toString(),
-        'accountNumber': (userData['accountNumber'] ?? widget.profile['accountNumber'] ?? '').toString(),
-        'phone': (userData['phone'] ?? userData['phoneNumber'] ?? widget.profile['phone'] ?? '').toString(),
-        'email': user.email ?? (userData['email'] ?? '').toString(),
-        'city': (userData['city'] ?? '').toString(),
-        'district': (userData['district'] ?? '').toString(),
-        'balance': balance,
-        'deletedAt': DateTime.now().toIso8601String(),
-        'rawUserData': userData,
-      };
-
-      await FirebaseFirestore.instance
-          .collection('deleted_accounts')
-          .doc('archive')
-          .set({
-        'lastUpdated': FieldValue.serverTimestamp(),
-        'list': FieldValue.arrayUnion([deletedRecord]),
-      }, SetOptions(merge: true));
-
-      final subCols = [
-        'user_devices',
-        'devices',
-        'deposit_requests',
-        'notifications',
-        'local_networks',
-        'support_chats',
-        'operations_updates',
-        'transactions',
-      ];
-
-      final localDeleteFuture = () async {
-        for (final col in subCols) {
-          try {
-            final snap = await FirebaseFirestore.instance
-                .collection('users')
-                .doc(uid)
-                .collection(col)
-                .get();
-            for (final doc in snap.docs) {
-              await doc.reference.delete();
-            }
-          } catch (_) {}
-        }
-        try {
-          await FirebaseFirestore.instance.collection('users').doc(uid).delete();
-        } catch (_) {}
-      }();
-
-      final serverDeleteFuture = http.post(
-        Uri.parse('https://alqahoum2.vercel.app/api/webhook'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'action': 'admin_delete_user',
-          'uid': uid,
-        }),
-      ).timeout(const Duration(seconds: 10)).catchError((e) {
-        debugPrint('Webhook admin_delete_user error: $e');
-        return http.Response('{"error":"$e"}', 500);
-      });
-
-      await Future.wait([localDeleteFuture, serverDeleteFuture]);
-
-      try {
-        await user.delete();
-      } catch (_) {}
-
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.clear();
-      try {
-        await FirebaseAuth.instance.signOut();
-      } catch (_) {}
-
-      if (!mounted) return;
-
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (_) => const StarLoginScreen()),
-        (route) => false,
-      );
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'حدث خطأ أثناء حذف الحساب: $e',
-              style: StarTheme.font(),
-              textAlign: TextAlign.center,
-            ),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    }
-  }
-
   Future<void> _confirmSignOut() async {
     final confirmed = await _showConfirmDialog(
       icon: Icons.exit_to_app_rounded,
@@ -575,7 +377,6 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
               color: const Color(0xFFF8FAFC),
             ),
           ),
-
           ListView(
             physics: const BouncingScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
@@ -586,13 +387,10 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
                   Container(
                     width: 54,
                     height: 54,
+                    padding: const EdgeInsets.all(2.5),
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: const Color(0xFFE2E8F0),
-                      border: Border.all(
-                        color: Colors.white,
-                        width: 2.5,
-                      ),
+                      color: Colors.white,
                       boxShadow: [
                         BoxShadow(
                           color: Colors.black.withValues(alpha: 0.06),
@@ -601,15 +399,22 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
                         ),
                       ],
                     ),
-                    child: const Center(
-                      child: Icon(
-                        Icons.person_outline_rounded,
-                        size: 32,
-                        color: Color(0xFF94A3B8),
-                      ),
+                    child: ClipOval(
+                      child: _avatarBase64 != null
+                          ? Image.memory(
+                              base64Decode(_avatarBase64!),
+                              fit: BoxFit.cover,
+                            )
+                          : Container(
+                              color: const Color(0xFFE2E8F0),
+                              child: const Icon(
+                                Icons.person_outline_rounded,
+                                size: 32,
+                                color: Color(0xFF94A3B8),
+                              ),
+                            ),
                     ),
                   ),
-
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.center,
@@ -646,12 +451,11 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
                       ],
                     ),
                   ),
-
                   GestureDetector(
                     onTap: _showQrBottomSheet,
                     child: Container(
-                      width: 44,
-                      height: 44,
+                      width: 54,
+                      height: 54,
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(14),
@@ -670,7 +474,7 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
                       child: const Center(
                         child: Icon(
                           Icons.qr_code_2_rounded,
-                          size: 24,
+                          size: 30,
                           color: StarTheme.primaryBerry,
                         ),
                       ),
@@ -678,9 +482,7 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
                   ),
                 ],
               ),
-
               const SizedBox(height: 28),
-
               Padding(
                 padding: const EdgeInsets.only(right: 6, bottom: 10),
                 child: Text(
@@ -692,7 +494,6 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
                   ),
                 ),
               ),
-
               Container(
                 decoration: BoxDecoration(
                   color: Colors.white,
@@ -717,38 +518,32 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
                       value: _isBioEnabled,
                       onChanged: _handleToggleBiometric,
                     ),
-
                     const Divider(
                         height: 1,
                         color: Color(0xFFF1F5F9),
                         indent: 16,
                         endIndent: 16),
-
                     _buildSwitchItem(
                       title: 'تأكيد العمليات بالبصمة',
                       icon: Icons.verified_user_outlined,
                       value: _isTxBioEnabled,
                       onChanged: _handleToggleTxBiometric,
                     ),
-
                     const Divider(
                         height: 1,
                         color: Color(0xFFF1F5F9),
                         indent: 16,
                         endIndent: 16),
-
                     _buildNavItem(
                       title: 'تغيير كلمة المرور',
                       icon: Icons.lock_outline_rounded,
                       onTap: _showChangePasswordBottomSheet,
                     ),
-
                     const Divider(
                         height: 1,
                         color: Color(0xFFF1F5F9),
                         indent: 16,
                         endIndent: 16),
-
                     _buildNavItem(
                       title: 'إدارة الأجهزة',
                       icon: Icons.devices_rounded,
@@ -761,17 +556,19 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
                         );
                       },
                     ),
-
                     const Divider(
                         height: 1,
                         color: Color(0xFFF1F5F9),
                         indent: 16,
                         endIndent: 16),
-
                     _buildNavItem(
-                      title: 'أضف شبكتك مجاناً',
+                      title: 'أضف شبكتك',
                       icon: Icons.cell_tower_rounded,
                       onTap: () {
+                        if (!AppConfigService.instance
+                            .ensureServiceAvailable(context, 'add_network')) {
+                          return;
+                        }
                         Navigator.push(
                           context,
                           MaterialPageRoute(
@@ -783,9 +580,7 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
                   ],
                 ),
               ),
-
               const SizedBox(height: 24),
-
               Padding(
                 padding: const EdgeInsets.only(right: 6, bottom: 10),
                 child: Text(
@@ -797,7 +592,6 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
                   ),
                 ),
               ),
-
               Container(
                 decoration: BoxDecoration(
                   color: Colors.white,
@@ -828,13 +622,11 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
                         );
                       },
                     ),
-
                     const Divider(
                         height: 1,
                         color: Color(0xFFF1F5F9),
                         indent: 16,
                         endIndent: 16),
-
                     _buildNavItem(
                       title: 'سياسة الخصوصية',
                       icon: Icons.privacy_tip_outlined,
@@ -847,25 +639,21 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
                         );
                       },
                     ),
-
                     const Divider(
                         height: 1,
                         color: Color(0xFFF1F5F9),
                         indent: 16,
                         endIndent: 16),
-
                     _buildNavItem(
                       title: 'دعوة أصدقاء',
                       icon: Icons.share_rounded,
                       onTap: _shareAppWithFriends,
                     ),
-
                     const Divider(
                         height: 1,
                         color: Color(0xFFF1F5F9),
                         indent: 16,
                         endIndent: 16),
-
                     _buildNavItem(
                       title: 'الدعم',
                       icon: Icons.headset_mic_rounded,
@@ -878,16 +666,14 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
                         );
                       },
                     ),
-
                     const Divider(
                         height: 1,
                         color: Color(0xFFF1F5F9),
                         indent: 16,
                         endIndent: 16),
-
                     _buildNavItem(
-                      title: 'عن التطبيق',
-                      icon: Icons.business_rounded,
+                      title: 'مطور التطبيق',
+                      icon: Icons.code_rounded,
                       onTap: () {
                         Navigator.push(
                           context,
@@ -897,33 +683,17 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
                         );
                       },
                     ),
-
-                    const Divider(
-                        height: 1,
-                        color: Color(0xFFF1F5F9),
-                        indent: 16,
-                        endIndent: 16),
-
-                    _buildNavItem(
-                      title: 'طلب حذف حسابي',
-                      icon: Icons.person_remove_rounded,
-                      iconColor: Colors.red.shade700,
-                      titleColor: Colors.red.shade700,
-                      onTap: _handleDeleteAccount,
-                    ),
                   ],
                 ),
               ),
-
               const SizedBox(height: 28),
-
               OutlinedButton.icon(
                 onPressed: _confirmUnbindCurrentDevice,
                 style: OutlinedButton.styleFrom(
                   backgroundColor: Colors.white,
-                  foregroundColor: const Color(0xFFD4145A),
+                  foregroundColor: const Color(0xFFA91919),
                   side: const BorderSide(
-                    color: Color(0xFFD4145A),
+                    color: Color(0xFFA91919),
                     width: 1.5,
                   ),
                   minimumSize: const Size.fromHeight(52),
@@ -935,7 +705,7 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
                 icon: const Icon(
                   Icons.phonelink_erase_rounded,
                   size: 22,
-                  color: Color(0xFFD4145A),
+                  color: Color(0xFFA91919),
                 ),
                 label: Text(
                   'إلغاء الجهاز الحالي',
@@ -945,9 +715,7 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
                   ),
                 ),
               ),
-
               const SizedBox(height: 14),
-
               FilledButton.icon(
                 onPressed: _confirmSignOut,
                 style: FilledButton.styleFrom(
@@ -975,7 +743,6 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
               ),
             ],
           ),
-
           if (_isLoading)
             Container(
               color: Colors.black.withValues(alpha: 0.3),
@@ -1012,7 +779,6 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
             ),
           ),
           const SizedBox(width: 12),
-
           Text(
             title,
             style: StarTheme.font(
@@ -1021,9 +787,7 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
               color: StarTheme.textDark,
             ),
           ),
-
           const Spacer(),
-
           Transform.scale(
             scale: 0.9,
             child: Switch(
@@ -1072,7 +836,6 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
               ),
             ),
             const SizedBox(width: 12),
-
             Text(
               title,
               style: StarTheme.font(
@@ -1081,9 +844,7 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
                 color: titleColor ?? StarTheme.textDark,
               ),
             ),
-
             const Spacer(),
-
             const Icon(
               Icons.chevron_left_rounded,
               color: Color(0xFF94A3B8),
@@ -1097,11 +858,11 @@ class _StarAccountScreenState extends State<StarAccountScreen> {
 
   void _shareAppWithFriends() {
     Share.share(
-      'جرّب تطبيق القحوم للسداد الإلكتروني الآن! \n'
+      'جرّب تطبيق وفاق للسداد الإلكتروني الآن! \n'
       'أسرع وأسهل محفظة إلكترونية لسداد الفواتير، شحن الرصيد، وكروت الشبكات والألعاب بكل أمان وراحة.\n\n'
       'حمّل التطبيق الآن عبر متجر Google Play:\n'
-      'https://play.google.com/store/apps/details?id=com.alqahoum.app',
-      subject: 'تطبيق القحوم للسداد الإلكتروني',
+      'https://play.google.com/store/apps/details?id=com.wefaq.app',
+      subject: 'تطبيق وفاق للسداد الإلكتروني',
     );
   }
 }
@@ -1133,7 +894,7 @@ class _QrModalSheetState extends State<_QrModalSheet> {
   }
 
   void _shareAccount() {
-    final text = 'رمز الاستجابة السريعة ومعلومات التحويل عبر تطبيق القحوم:\n'
+    final text = 'رمز الاستجابة السريعة ومعلومات التحويل عبر تطبيق وفاق:\n'
         'الاسم: ${widget.fullName}\n'
         'رقم الجوال: ${widget.phone}\n'
         'الرقم البديل: ${widget.altPhone}';
@@ -1164,7 +925,6 @@ class _QrModalSheetState extends State<_QrModalSheet> {
               ),
             ),
             const SizedBox(height: 18),
-
             Text(
               'رمز الاستجابة السريعة الخاص بك',
               style: StarTheme.font(
@@ -1175,11 +935,10 @@ class _QrModalSheetState extends State<_QrModalSheet> {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 6),
-
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Text(
-                'يمكن للآخرين تحويل الأموال إليك عبر تطبيق القحوم عن طريق مسح الكود الخاص بك',
+                'يمكن للآخرين تحويل الأموال إليك عبر تطبيق وفاق عن طريق مسح الكود الخاص بك',
                 style: StarTheme.font(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -1190,7 +949,6 @@ class _QrModalSheetState extends State<_QrModalSheet> {
               ),
             ),
             const SizedBox(height: 20),
-
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -1221,7 +979,6 @@ class _QrModalSheetState extends State<_QrModalSheet> {
               ),
             ),
             const SizedBox(height: 22),
-
             _buildOptionCard(
               title: 'رقم الجوال',
               number: widget.phone,
@@ -1229,9 +986,7 @@ class _QrModalSheetState extends State<_QrModalSheet> {
               onTap: () => setState(() => _selectedOption = 'phone'),
               onCopy: () => _copyToClipboard(widget.phone, 'رقم الجوال'),
             ),
-
             const SizedBox(height: 10),
-
             _buildOptionCard(
               title: 'الرقم البديل',
               number: widget.altPhone,
@@ -1239,9 +994,7 @@ class _QrModalSheetState extends State<_QrModalSheet> {
               onTap: () => setState(() => _selectedOption = 'alt'),
               onCopy: () => _copyToClipboard(widget.altPhone, 'الرقم البديل'),
             ),
-
             const SizedBox(height: 20),
-
             FilledButton.icon(
               onPressed: _shareAccount,
               style: FilledButton.styleFrom(
@@ -1324,7 +1077,6 @@ class _QrModalSheetState extends State<_QrModalSheet> {
                   : null,
             ),
             const SizedBox(width: 12),
-
             Text(
               title,
               style: StarTheme.font(
@@ -1333,9 +1085,7 @@ class _QrModalSheetState extends State<_QrModalSheet> {
                 color: StarTheme.textDark,
               ),
             ),
-
             const Spacer(),
-
             Text(
               number,
               textDirection: TextDirection.ltr,
@@ -1346,7 +1096,6 @@ class _QrModalSheetState extends State<_QrModalSheet> {
               ),
             ),
             const SizedBox(width: 14),
-
             InkWell(
               onTap: onCopy,
               borderRadius: BorderRadius.circular(10),
@@ -1476,7 +1225,8 @@ class _ChangePasswordModalSheetState extends State<_ChangePasswordModalSheet> {
           child: Dialog(
             backgroundColor: Colors.transparent,
             elevation: 0,
-            insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+            insetPadding:
+                const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
             child: Container(
               constraints: const BoxConstraints(maxWidth: 420),
               decoration: BoxDecoration(
@@ -1503,7 +1253,8 @@ class _ChangePasswordModalSheetState extends State<_ChangePasswordModalSheet> {
                           Container(
                             padding: const EdgeInsets.all(8),
                             decoration: BoxDecoration(
-                              color: StarTheme.primaryBerry.withValues(alpha: 0.1),
+                              color:
+                                  StarTheme.primaryBerry.withValues(alpha: 0.1),
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: const Icon(
@@ -1524,7 +1275,8 @@ class _ChangePasswordModalSheetState extends State<_ChangePasswordModalSheet> {
                         ],
                       ),
                       IconButton(
-                        icon: const Icon(Icons.close_rounded, color: Color(0xFF64748B), size: 22),
+                        icon: const Icon(Icons.close_rounded,
+                            color: Color(0xFF64748B), size: 22),
                         onPressed: () => Navigator.pop(context),
                         visualDensity: VisualDensity.compact,
                       ),
@@ -1540,7 +1292,6 @@ class _ChangePasswordModalSheetState extends State<_ChangePasswordModalSheet> {
                     ),
                   ),
                   const SizedBox(height: 18),
-
                   _buildPasswordField(
                     controller: _currentPassCtrl,
                     focusNode: _currentPassFocus,
@@ -1550,7 +1301,6 @@ class _ChangePasswordModalSheetState extends State<_ChangePasswordModalSheet> {
                         setState(() => _obscureCurrent = !_obscureCurrent),
                   ),
                   const SizedBox(height: 12),
-
                   _buildPasswordField(
                     controller: _newPassCtrl,
                     label: 'كلمة المرور الجديدة',
@@ -1559,7 +1309,6 @@ class _ChangePasswordModalSheetState extends State<_ChangePasswordModalSheet> {
                         setState(() => _obscureNew = !_obscureNew),
                   ),
                   const SizedBox(height: 12),
-
                   _buildPasswordField(
                     controller: _confirmPassCtrl,
                     label: 'تأكيد كلمة المرور الجديدة',
@@ -1568,7 +1317,6 @@ class _ChangePasswordModalSheetState extends State<_ChangePasswordModalSheet> {
                         setState(() => _obscureConfirm = !_obscureConfirm),
                   ),
                   const SizedBox(height: 22),
-
                   FilledButton(
                     onPressed: _isSubmitting ? null : _submitPasswordChange,
                     style: FilledButton.styleFrom(

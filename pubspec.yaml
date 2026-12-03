@@ -30,10 +30,12 @@ dependencies:
 
   # Network
   http: ^0.13.6
+  crypto: ^3.0.3
 
   # Contacts & Biometrics
   flutter_contacts: ^2.5.0
   local_auth: ^2.3.0
+  image_picker: ^1.1.2
 
   # Utils & UI
   intl: ^0.20.2

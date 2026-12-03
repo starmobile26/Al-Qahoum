@@ -9,7 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:myapp/data/banks_data.dart';
-import 'package:myapp/services/notification_service.dart';
+import 'package:myapp/services/app_config_service.dart';
 import 'package:myapp/theme/star_theme.dart';
 import 'package:myapp/utils/app_error_dialog.dart';
 import 'package:myapp/utils/app_loading_overlay.dart';
@@ -46,10 +46,11 @@ class _FeedAccountScreenState extends State<FeedAccountScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const primaryColor = Color(0xFFB20443);
+    const primaryColor = Color(0xFFA91919);
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
+    return AppLoadingOverlay.wrapPopScope(
+      child: Directionality(
+        textDirection: TextDirection.rtl,
       child: Scaffold(
         backgroundColor: const Color(0xFFF8FAFC),
         appBar: AppBar(
@@ -243,6 +244,7 @@ class _FeedAccountScreenState extends State<FeedAccountScreen> {
           },
         ),
       ),
+    ),
     );
   }
 
@@ -268,7 +270,7 @@ class _FeedAccountScreenState extends State<FeedAccountScreen> {
                   color: Colors.white,
                 ),
               ),
-              backgroundColor: const Color(0xFFB20443),
+              backgroundColor: const Color(0xFFA91919),
               behavior: SnackBarBehavior.floating,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(10),
@@ -289,7 +291,7 @@ class _FeedAccountScreenState extends State<FeedAccountScreen> {
           child: const Center(
             child: Icon(
               Icons.copy_rounded,
-              color: Color(0xFFB20443),
+              color: Color(0xFFA91919),
               size: 18,
             ),
           ),
@@ -299,7 +301,7 @@ class _FeedAccountScreenState extends State<FeedAccountScreen> {
   }
 
   Widget _buildBankCard(BuildContext context, BankFeedItem bank) {
-    const primaryColor = Color(0xFFB20443);
+    const primaryColor = Color(0xFFA91919);
     final holder =
         bank.accountHolder.isNotEmpty ? bank.accountHolder : 'غير محدد';
     final number =
@@ -537,6 +539,10 @@ class _FeedAccountBottomSheetState extends State<_FeedAccountBottomSheet> {
   }
 
   Future<void> _submitFeedRequest() async {
+    if (!AppConfigService.instance
+        .ensureServiceAvailable(context, 'feed_account')) {
+      return;
+    }
     if (_selectedBank == null) {
       AppErrorDialog.show(context, 'يرجى اختيار المصرف أولاً.');
       return;
@@ -642,18 +648,16 @@ class _FeedAccountBottomSheetState extends State<_FeedAccountBottomSheet> {
 
       await batch.commit();
 
-      unawaited(NotificationService.instance.notifyDepositReceived(
-        user.uid,
-        amount: amount,
-        bankName: _selectedBank!.name,
-      ));
-
-      unawaited(_notifyAdminOfNewDeposit(
+      final autoApproved = await _verifyAndMatchDeposit(
+        userId: user.uid,
+        requestId: opDigits,
         userName: userName,
-        amount: amount,
+        userPhone: userPhone,
+        bankId: _selectedBank!.id,
         bankName: _selectedBank!.name,
+        amount: amount,
         referenceNumber: reference,
-      ));
+      );
 
       if (!mounted) return;
       AppLoadingOverlay.hide();
@@ -664,6 +668,7 @@ class _FeedAccountBottomSheetState extends State<_FeedAccountBottomSheet> {
         amount: amount,
         bankName: _selectedBank!.name,
         reference: reference,
+        autoApproved: autoApproved,
       );
     } catch (e) {
       if (mounted) {
@@ -678,6 +683,56 @@ class _FeedAccountBottomSheetState extends State<_FeedAccountBottomSheet> {
     }
   }
 
+  Future<bool> _verifyAndMatchDeposit({
+    required String userId,
+    required String requestId,
+    required String userName,
+    required String userPhone,
+    required String bankId,
+    required String bankName,
+    required double amount,
+    required String referenceNumber,
+  }) async {
+    try {
+      final uri =
+          Uri.parse('https://wefaq2.vercel.app/api/bank-deposit-webhook');
+      final res = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'action': 'verify_and_match_deposit',
+              'userId': userId,
+              'requestId': requestId,
+              'userName': userName,
+              'userPhone': userPhone,
+              'bankId': bankId,
+              'bankName': bankName,
+              'amount': amount,
+              'referenceNumber': referenceNumber,
+            }),
+          )
+          .timeout(const Duration(seconds: 6));
+
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['matched'] == true) {
+          return true;
+        }
+        return false;
+      }
+    } catch (_) {}
+
+    // Fallback to legacy alert if bank-deposit-webhook is unreachable
+    unawaited(_notifyAdminOfNewDeposit(
+      userName: userName,
+      amount: amount,
+      bankName: bankName,
+      referenceNumber: referenceNumber,
+    ));
+    return false;
+  }
+
   Future<void> _notifyAdminOfNewDeposit({
     required String userName,
     required double amount,
@@ -685,7 +740,7 @@ class _FeedAccountBottomSheetState extends State<_FeedAccountBottomSheet> {
     required String referenceNumber,
   }) async {
     try {
-      final uri = Uri.parse('https://alqahoum2.vercel.app/api/webhook');
+      final uri = Uri.parse('https://wefaq2.vercel.app/api/webhook');
       await http.post(
         uri,
         headers: {'Content-Type': 'application/json'},
@@ -708,8 +763,9 @@ class _FeedAccountBottomSheetState extends State<_FeedAccountBottomSheet> {
     required double amount,
     required String bankName,
     required String reference,
+    bool autoApproved = false,
   }) {
-    const accentColor = Color(0xFFB20443);
+    const accentColor = Color(0xFFA91919);
     final now = DateTime.now();
     final hour = now.hour % 12 == 0 ? 12 : now.hour % 12;
     final minute = now.minute.toString().padLeft(2, '0');
@@ -764,7 +820,9 @@ class _FeedAccountBottomSheetState extends State<_FeedAccountBottomSheet> {
                             borderRadius: BorderRadius.circular(24),
                           ),
                           child: Text(
-                            'تم استلام الطلب بنجاح',
+                            autoApproved
+                                ? 'تم الايداع بنجاح'
+                                : 'تم استلام الطلب بنجاح',
                             style: StarTheme.font(
                               fontSize: 14,
                               fontWeight: FontWeight.w900,
@@ -850,9 +908,16 @@ class _FeedAccountBottomSheetState extends State<_FeedAccountBottomSheet> {
                                 emphasized: true,
                               ),
                               const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                              _buildReceiptRow('الحالة', 'قيد المراجعة والتأكيد',
-                                  const Color(0xFFD97706),
-                                  emphasized: true),
+                              _buildReceiptRow(
+                                'الحالة',
+                                autoApproved
+                                    ? 'جاهز'
+                                    : 'قيد المراجعة والتأكيد',
+                                autoApproved
+                                    ? const Color(0xFF16834A)
+                                    : const Color(0xFFD97706),
+                                emphasized: true,
+                              ),
                             ],
                           ),
                         ),
@@ -956,7 +1021,7 @@ class _FeedAccountBottomSheetState extends State<_FeedAccountBottomSheet> {
 
   @override
   Widget build(BuildContext context) {
-    const primaryColor = Color(0xFFB20443);
+    const primaryColor = Color(0xFFA91919);
     final double enteredAmount =
         double.tryParse(_amountController.text.trim()) ?? 0.0;
 

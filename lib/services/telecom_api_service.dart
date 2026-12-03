@@ -5,8 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import 'package:myapp/utils/arabic_text.dart';
 
-const String kTelecomDefaultApiKey = 'star_27cwiz9sw1ehc7t38svv9am';
-const String kTelecomEndpoint = 'https://star26.vercel.app/api/telecom';
+const String kTelecomEndpoint = 'https://wefaq2.vercel.app/api/star-proxy';
 
 class TelecomApiException implements Exception {
   final String message;
@@ -156,13 +155,10 @@ class TelecomOffer {
 }
 
 class TelecomApiService {
-  TelecomApiService({http.Client? client, String? apiKey})
-      : _client = client ?? http.Client(),
-        _apiKey = apiKey ?? kTelecomDefaultApiKey;
+  TelecomApiService({http.Client? client}) : _client = client ?? http.Client();
 
   static final instance = TelecomApiService();
   final http.Client _client;
-  final String _apiKey;
 
   static String generateTransId() {
     final now = DateTime.now();
@@ -174,20 +170,25 @@ class TelecomApiService {
   Future<Map<String, dynamic>> _send(
     Map<String, dynamic> payload,
   ) async {
+    final idToken =
+        await FirebaseAuth.instance.currentUser?.getIdToken() ?? '';
     final headers = <String, String>{
       'Content-Type': 'application/json; charset=utf-8',
-      'x-api-key': _apiKey,
-      'Authorization': 'Bearer $_apiKey',
+      if (idToken.isNotEmpty) 'Authorization': 'Bearer $idToken',
     };
 
     final transIdForWebhook = payload['transid']?.toString() ?? '';
     final currentUid = FirebaseAuth.instance.currentUser?.uid ?? '';
-    final bodyWithKey = <String, dynamic>{
-      'apiKey': _apiKey,
+    final innerBody = <String, dynamic>{
       if (transIdForWebhook.isNotEmpty)
         'backurl':
-            'https://alqahoum2.vercel.app/api/webhook?userId=$currentUid&uid=$currentUid&transid=$transIdForWebhook',
+            'https://wefaq2.vercel.app/api/webhook?userId=$currentUid&uid=$currentUid&transid=$transIdForWebhook',
       ...payload,
+    };
+    final proxyEnvelope = <String, dynamic>{
+      'target': 'telecom',
+      'method': 'POST',
+      'body': innerBody,
     };
 
     http.Response response;
@@ -196,7 +197,7 @@ class TelecomApiService {
           .post(
             Uri.parse(kTelecomEndpoint),
             headers: headers,
-            body: jsonEncode(bodyWithKey),
+            body: jsonEncode(proxyEnvelope),
           )
           .timeout(const Duration(seconds: 30));
     } on TimeoutException {

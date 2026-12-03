@@ -1,3 +1,5 @@
+import 'package:myapp/services/app_config_service.dart';
+
 class WhyPackageOffer {
   final String offerName;
   final int price;
@@ -68,100 +70,46 @@ class WhyVoucherItem {
   });
 }
 
-const List<WhyVoucherItem> kWhyVouchers = [
-  WhyVoucherItem(
-    denomination: 180,
-    price: 218,
-    duration: 'صلاحية 3 أيام',
-    numParam: '180',
-  ),
-  WhyVoucherItem(
-    denomination: 500,
-    price: 605,
-    duration: 'صلاحية 14 يوم',
-    numParam: '500',
-  ),
-  WhyVoucherItem(
-    denomination: 900,
-    price: 1089,
-    duration: 'صلاحية 30 يوم',
-    numParam: '900',
-  ),
-  WhyVoucherItem(
-    denomination: 2000,
-    price: 2420,
-    duration: 'صلاحية 4 أشهر',
-    numParam: '2000',
-  ),
-  WhyVoucherItem(
-    denomination: 6000,
-    price: 7260,
-    duration: 'غير محدد',
-    numParam: '6000',
-  ),
-  WhyVoucherItem(
-    denomination: 10000,
-    price: 12100,
-    duration: 'غير محدد',
-    numParam: '10000',
-  ),
-  WhyVoucherItem(
-    denomination: 12000,
-    price: 14520,
-    duration: 'غير محدد',
-    numParam: '12000',
-  ),
-];
+const List<WhyVoucherItem> kWhyVouchers = [];
+const List<WhyPackageOffer> kWhyKaramOffers = [];
+const List<WhyPackageCategory> kWhyCategories = [];
 
-const List<WhyPackageOffer> kWhyKaramOffers = [
-  WhyPackageOffer(
-    offerName: 'باقة كرم 250',
-    price: 250,
-    data: '100MB',
-    validity: '7 أيام',
-    packageid: '91',
-    num: '250',
-    sms: '10',
-    minutes: '20',
-  ),
-  WhyPackageOffer(
-    offerName: 'باقة كرم 500',
-    price: 500,
-    data: '250MB',
-    validity: '30 يوم',
-    packageid: '92',
-    num: '500',
-    sms: '50',
-    minutes: '50',
-  ),
-  WhyPackageOffer(
-    offerName: 'باقة كرم 900',
-    price: 900,
-    data: '500MB',
-    validity: '45 يوم',
-    packageid: '93',
-    num: '900',
-    sms: '100',
-    minutes: '100',
-  ),
-  WhyPackageOffer(
-    offerName: 'باقة كرم 2000',
-    price: 2000,
-    data: '1GB',
-    validity: '60 يوم',
-    packageid: '94',
-    num: '2000',
-    sms: '500',
-    minutes: '200',
-  ),
-];
-
-const List<WhyPackageCategory> kWhyCategories = [
-  WhyPackageCategory(
-    id: 'karam',
-    title: 'باقات كرم',
-    badge: 'واي',
-    imageAsset: 'assets/images/Wahi.png',
-    offers: kWhyKaramOffers,
-  ),
-];
+List<WhyPackageCategory> getDynamicWhyCategories() {
+  final raw = AppConfigService.instance.getCatalogSection('why', 'categories');
+  final out = <WhyPackageCategory>[];
+  for (final cat in raw) {
+    final rawOffers = cat['offers'];
+    final offers = <WhyPackageOffer>[];
+    if (rawOffers is List) {
+      for (final o in rawOffers) {
+        if (o is Map) {
+          final code =
+              (o['packageid'] ?? o['code'] ?? o['offerId'] ?? '').toString();
+          offers.add(WhyPackageOffer(
+            offerName: (o['offerName'] ?? o['name'] ?? '').toString(),
+            price: int.tryParse((o['price'] ?? '0').toString()) ?? 0,
+            data: (o['data'] ?? '-').toString(),
+            validity: (o['validity'] ?? '').toString(),
+            packageid: code,
+            num: (o['num'] ?? code).toString(),
+            sms: (o['sms'] ?? '-').toString(),
+            minutes: (o['minutes'] ?? '-').toString(),
+          ));
+        }
+      }
+    }
+    final rawIcon = (cat['iconUrl'] ?? '').toString().trim();
+    final rawAsset = (cat['imageAsset'] ?? '').toString().trim();
+    final resolvedIcon = rawIcon.isNotEmpty
+        ? rawIcon
+        : (rawAsset.isNotEmpty ? rawAsset : 'assets/images/Wahi.png');
+    out.add(WhyPackageCategory(
+      id: (cat['id'] ?? cat['title'] ?? '').toString(),
+      title: (cat['title'] ?? '').toString(),
+      badge: (cat['badge'] ?? 'واي').toString(),
+      imageAsset: resolvedIcon,
+      offers: offers,
+    ));
+  }
+  return out;
+}

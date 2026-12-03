@@ -2,18 +2,18 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:mobile_scanner/mobile_scanner.dart';
-import 'package:share_plus/share_plus.dart';
 
+import 'package:myapp/services/app_config_service.dart';
 import 'package:myapp/services/auth_service.dart';
+import 'package:myapp/services/contact_picker_service.dart';
+import 'package:myapp/services/sms_gateway_client.dart';
 import 'package:myapp/services/sound_service.dart';
-import 'package:myapp/services/star_receipt_service.dart';
 import 'package:myapp/theme/star_theme.dart';
 import 'package:myapp/utils/app_error_dialog.dart';
+import 'package:myapp/utils/app_loading_overlay.dart';
 import 'package:myapp/utils/arabic_amount_words.dart';
-import 'package:printing/printing.dart';
 
 class TransferToSubscriberScreen extends StatefulWidget {
   final String? initialRecipient;
@@ -91,43 +91,21 @@ class _TransferToSubscriberScreenState
   }
 
   Future<void> _pickContact() async {
-    try {
-      final status =
-          await FlutterContacts.permissions.request(PermissionType.read);
-      if (status != PermissionStatus.granted &&
-          status != PermissionStatus.limited) {
-        if (mounted) {
-          AppErrorDialog.show(context, 'يرجى منح إذن الوصول لجهات الاتصال');
-        }
-        return;
-      }
-
-      final contact = await FlutterContacts.native
-          .showPicker(properties: {ContactProperty.phone});
-      if (contact != null && contact.phones.isNotEmpty) {
-        String phone = contact.phones.first.number;
-        phone = phone.replaceAll(RegExp(r'[^\d+]'), '');
-        if (phone.startsWith('+967')) {
-          phone = phone.substring(4);
-        } else if (phone.startsWith('00967')) {
-          phone = phone.substring(5);
-        } else if (phone.startsWith('0')) {
-          phone = phone.substring(1);
-        }
-        setState(() {
-          _recipientController.text = phone;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        AppErrorDialog.show(context, 'تعذر اختيار جهة الاتصال: $e');
-      }
-    }
+    final picked = await ContactPickerService.pickPhoneContact(
+        stripLeadingZeroAlways: true);
+    if (picked == null || !mounted) return;
+    setState(() {
+      _recipientController.text = picked.number;
+    });
   }
 
   Future<void> _startTransferProcess() async {
     FocusScope.of(context).unfocus();
-    final cleanPhone =
+    if (!AppConfigService.instance
+        .ensureServiceAvailable(context, 'transfer')) {
+      return;
+    }
+    String cleanPhone =
         _recipientController.text.trim().replaceAll(RegExp(r'\D'), '');
     if (cleanPhone.isEmpty) {
       AppErrorDialog.show(context, 'يرجى إدخال رقم الجوال أولاً');
@@ -201,6 +179,11 @@ class _TransferToSubscriberScreenState
         recipientName =
             (data['fullName'] ?? data['name'] ?? '').toString().trim();
         recipientAccount = data['accountNumber']?.toString() ?? cleanPhone;
+        final docPhone =
+            (data['phoneNumber'] ?? data['phone'] ?? '').toString().trim();
+        if (docPhone.startsWith('7')) {
+          cleanPhone = docPhone;
+        }
       }
     } catch (_) {}
 
@@ -242,7 +225,7 @@ class _TransferToSubscriberScreenState
     required String recipientPhone,
     required String note,
   }) {
-    const Color effectiveColor = Color(0xFFB20443);
+    const Color effectiveColor = Color(0xFFA91919);
 
     showModalBottomSheet<void>(
       context: context,
@@ -345,19 +328,23 @@ class _TransferToSubscriberScreenState
                           child: Column(
                             children: [
                               _buildSheetRow('الخدمة', 'تحويل لمشترك'),
-                              const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                              const Divider(
+                                  height: 1, color: Color(0xFFE2E8F0)),
                               _buildSheetRow('اسم المستلم', recipientName,
                                   emphasized: true),
-                              const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                              const Divider(
+                                  height: 1, color: Color(0xFFE2E8F0)),
                               _buildSheetRow('رقم الجوال', recipientPhone),
-                              const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                              const Divider(
+                                  height: 1, color: Color(0xFFE2E8F0)),
                               _buildSheetRow(
                                 'المبلغ',
                                 '${amount == amount.roundToDouble() ? amount.toStringAsFixed(0) : amount.toStringAsFixed(2)} ر.ي',
                                 emphasized: true,
                               ),
                               if (note.isNotEmpty) ...[
-                                const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                                const Divider(
+                                    height: 1, color: Color(0xFFE2E8F0)),
                                 _buildSheetRow('ملاحظات', note),
                               ],
                             ],
@@ -400,6 +387,7 @@ class _TransferToSubscriberScreenState
                                       amount: amount,
                                       recipientAccount: recipientAccount,
                                       recipientName: recipientName,
+                                      recipientPhone: recipientPhone,
                                       note: note,
                                     );
                                   },
@@ -461,8 +449,7 @@ class _TransferToSubscriberScreenState
     );
   }
 
-  Widget _buildSheetRow(String label, String value,
-      {bool emphasized = false}) {
+  Widget _buildSheetRow(String label, String value, {bool emphasized = false}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
@@ -483,9 +470,8 @@ class _TransferToSubscriberScreenState
               style: StarTheme.font(
                 fontSize: emphasized ? 15 : 14,
                 fontWeight: emphasized ? FontWeight.w900 : FontWeight.bold,
-                color: emphasized
-                    ? const Color(0xFFB20443)
-                    : StarTheme.textDark,
+                color:
+                    emphasized ? const Color(0xFFA91919) : StarTheme.textDark,
               ),
             ),
           ),
@@ -498,6 +484,7 @@ class _TransferToSubscriberScreenState
     required double amount,
     required String recipientAccount,
     required String recipientName,
+    required String recipientPhone,
     required String note,
   }) async {
     setState(() => _isSubmitting = true);
@@ -506,70 +493,62 @@ class _TransferToSubscriberScreenState
         'TRX-${DateTime.now().millisecondsSinceEpoch.toString().substring(5)}';
 
     try {
-      final firestore = FirebaseFirestore.instance;
-      final currentUid = AuthService.instance.currentUser?.uid;
+      final recipientUid = _foundRecipient?['uid']?.toString() ?? '';
+      if (recipientUid.isEmpty) {
+        throw StateError('تعذر تحديد حساب المستلم.');
+      }
 
-      await AuthService.instance.deductBalanceAndRecordTransaction(
+      final transferResult = await AuthService.instance.transferToSubscriber(
         amount: amount,
-        transactionType: 'تحويل لمشترك',
-        extraData: {
-          'opId': opId,
-          'recipientName': recipientName,
-          'subscriberName': recipientName,
-          'recipientAccount': recipientAccount,
-          'phone': recipientAccount,
-          'senderName': _myFullName,
-          'senderAccount': _myAccountNumber,
-          'note': note,
-          'notes': note,
-          'serviceName': 'تحويل لمشترك',
-          'category': 'تحويلات',
-          'status': 'completed',
-          'readiness': 'جاهز',
-        },
+        recipientUid: recipientUid,
+        recipientAccount: recipientAccount,
+        recipientName: recipientName,
+        recipientPhone: recipientPhone,
+        note: note,
+        opId: opId,
       );
 
-      final recipientUid = _foundRecipient?['uid'];
-      if (recipientUid != null && recipientUid != currentUid) {
-        try {
-          final recipientRef = firestore.collection('users').doc(recipientUid);
-          await firestore.runTransaction((tx) async {
-            final recSnap = await tx.get(recipientRef);
-            if (recSnap.exists) {
-              final recData = recSnap.data() ?? {};
-              final oldBal = (recData['balance'] as num?)?.toDouble() ?? 0.0;
-              final newBal = oldBal + amount;
-              tx.update(recipientRef, {'balance': newBal});
+      final String? fetchedRecipientPhone =
+          transferResult['fetchedRecipientPhone']?.toString();
+      final double? recipientNewBalance =
+          (transferResult['recipientNewBalance'] as num?)?.toDouble();
 
-              final historyRef =
-                  recipientRef.collection('transactions').doc('history');
-              final historyEntry = <String, dynamic>{
-                'id': opId,
-                't': 'استلام تحويل رصيد',
-                'a': amount,
-                'pb': oldBal,
-                'nb': newBal,
-                'd': DateTime.now().toIso8601String(),
-                's': 'completed',
-                'net': 'تحويل داخلي',
-                'cat': 'استلام',
-                'ph': _myAccountNumber,
-                'note':
-                    'استلام تحويل من $_myFullName (حساب: $_myAccountNumber)${note.isNotEmpty ? ' - $note' : ''}',
-                'rcpt': opId,
-              };
-              tx.set(
-                  historyRef,
-                  {
-                    'lastUpdated': FieldValue.serverTimestamp(),
-                    'schema': 'compact_v1',
-                    'list': FieldValue.arrayUnion([historyEntry]),
-                  },
-                  SetOptions(merge: true));
-            }
-          });
+      unawaited(() async {
+        try {
+          final myProfile = await AuthService.instance.getProfile();
+          final myPhone =
+              (myProfile['phoneNumber'] ?? myProfile['phone'] ?? '').toString();
+          final myBalance = (myProfile['balance'] as num?)?.toDouble() ?? 0.0;
+          final recPhone = recipientPhone.isNotEmpty
+              ? recipientPhone
+              : ((fetchedRecipientPhone != null &&
+                      fetchedRecipientPhone.isNotEmpty)
+                  ? fetchedRecipientPhone
+                  : recipientAccount);
+          await Future.wait([
+            if (myPhone.isNotEmpty)
+              SmsGatewayClient.send(
+                templateKey: 'transfer_sender',
+                phone: myPhone,
+                vars: {
+                  'amount': amount.toStringAsFixed(0),
+                  'name': recipientName,
+                  'balance': myBalance.toStringAsFixed(0),
+                },
+              ),
+            if (recPhone.isNotEmpty)
+              SmsGatewayClient.send(
+                templateKey: 'transfer_receiver',
+                phone: recPhone,
+                vars: {
+                  'amount': amount.toStringAsFixed(0),
+                  'name': _myFullName,
+                  'balance': (recipientNewBalance ?? amount).toStringAsFixed(0),
+                },
+              ),
+          ]);
         } catch (_) {}
-      }
+      }());
 
       if (mounted) {
         setState(() => _isSubmitting = false);
@@ -579,6 +558,7 @@ class _TransferToSubscriberScreenState
           amount: amount,
           recipientName: recipientName,
           recipientAccount: recipientAccount,
+          recipientPhone: recipientPhone,
           note: note,
         );
       }
@@ -595,9 +575,10 @@ class _TransferToSubscriberScreenState
     required double amount,
     required String recipientName,
     required String recipientAccount,
+    required String recipientPhone,
     required String note,
   }) {
-    const Color accentColor = Color(0xFFB20443);
+    const Color accentColor = Color(0xFFA91919);
     final now = DateTime.now();
     final hour = now.hour % 12 == 0 ? 12 : now.hour % 12;
     final minute = now.minute.toString().padLeft(2, '0');
@@ -720,17 +701,33 @@ class _TransferToSubscriberScreenState
                           ),
                           child: Column(
                             children: [
-                              _buildSuccessRow('رقم العملية', opId, accentColor),
-                              const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                              _buildSuccessRow('تاريخ العملية', dateStr, accentColor),
-                              const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                              _buildSuccessRow('الخدمة', 'تحويل لمشترك', accentColor),
-                              const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                              _buildSuccessRow('اسم المستلم', recipientName, accentColor,
+                              _buildSuccessRow(
+                                  'رقم العملية', opId, accentColor),
+                              const Divider(
+                                  height: 1, color: Color(0xFFE2E8F0)),
+                              _buildSuccessRow(
+                                  'تاريخ العملية', dateStr, accentColor),
+                              const Divider(
+                                  height: 1, color: Color(0xFFE2E8F0)),
+                              _buildSuccessRow(
+                                  'الخدمة', 'تحويل لمشترك', accentColor),
+                              const Divider(
+                                  height: 1, color: Color(0xFFE2E8F0)),
+                              _buildSuccessRow(
+                                  'اسم المستلم', recipientName, accentColor,
                                   emphasized: true),
-                              const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                              _buildSuccessRow('رقم الجوال', recipientAccount, accentColor),
-                              const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                              const Divider(
+                                  height: 1, color: Color(0xFFE2E8F0)),
+                              _buildSuccessRow(
+                                  'رقم الجوال',
+                                  recipientPhone.startsWith('7')
+                                      ? recipientPhone
+                                      : (recipientPhone.isNotEmpty
+                                          ? recipientPhone
+                                          : recipientAccount),
+                                  accentColor),
+                              const Divider(
+                                  height: 1, color: Color(0xFFE2E8F0)),
                               _buildSuccessRow(
                                 'المبلغ الاجمالي',
                                 '${amount == amount.roundToDouble() ? amount.toStringAsFixed(0) : amount.toStringAsFixed(2)} ر.ي',
@@ -738,91 +735,14 @@ class _TransferToSubscriberScreenState
                                 emphasized: true,
                               ),
                               if (note.isNotEmpty) ...[
-                                const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                                const Divider(
+                                    height: 1, color: Color(0xFFE2E8F0)),
                                 _buildSuccessRow('ملاحظات', note, accentColor),
                               ],
                             ],
                           ),
                         ),
                         const SizedBox(height: 16),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: SizedBox(
-                                height: 48,
-                                child: OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                        vertical: 10),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(14),
-                                    ),
-                                    side: const BorderSide(
-                                        color: StarTheme.primaryBerry,
-                                        width: 1.5),
-                                  ),
-                                  icon: const Icon(Icons.print_rounded,
-                                      size: 18, color: StarTheme.primaryBerry),
-                                  label: Text(
-                                    'طباعة السند',
-                                    style: StarTheme.font(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w800,
-                                      color: StarTheme.primaryBerry,
-                                    ),
-                                  ),
-                                  onPressed: () {
-                                    Navigator.pop(ctx);
-                                    _printReceipt(
-                                      opId: opId,
-                                      amount: amount,
-                                      recipientName: recipientName,
-                                      recipientAccount: recipientAccount,
-                                    );
-                                  },
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: SizedBox(
-                                height: 48,
-                                child: OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                        vertical: 10),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(14),
-                                    ),
-                                    side: BorderSide(
-                                        color: Colors.green.shade600,
-                                        width: 1.5),
-                                  ),
-                                  icon: Icon(Icons.share_rounded,
-                                      size: 18, color: Colors.green.shade600),
-                                  label: Text(
-                                    'مشاركة',
-                                    style: StarTheme.font(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w800,
-                                      color: Colors.green.shade600,
-                                    ),
-                                  ),
-                                  onPressed: () {
-                                    Navigator.pop(ctx);
-                                    _shareTransferNotice(
-                                      opId: opId,
-                                      amount: amount,
-                                      recipientName: recipientName,
-                                      recipientAccount: recipientAccount,
-                                    );
-                                  },
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
                         SizedBox(
                           width: double.infinity,
                           height: 52,
@@ -932,233 +852,185 @@ class _TransferToSubscriberScreenState
     });
   }
 
-  Future<void> _printReceipt({
-    required String opId,
-    required double amount,
-    required String recipientName,
-    required String recipientAccount,
-  }) async {
-    try {
-      final txMap = {
-        'transactionType': 'تحويل لمشترك',
-        'amount': amount,
-        'opId': opId,
-        'recipientPhoneNumber': recipientAccount,
-        'subscriberName': recipientName,
-        'date': DateTime.now().toIso8601String(),
-        'status': 'مكتملة',
-      };
-
-      final pdfBytes = await StarReceiptService.instance
-          .generateSingleTransactionReceiptPdf(
-        transaction: txMap,
-        opId: opId,
-        readiness: 'جاهزة',
-        customerName: _myFullName,
-        customerPhone: _myPhone,
-      );
-
-      await Printing.layoutPdf(
-        onLayout: (_) async => pdfBytes,
-        name: 'سند_تحويل_$opId.pdf',
-      );
-    } catch (e) {
-      if (mounted) {
-        AppErrorDialog.show(context, 'تعذر فتح السند للطباعة: $e');
-      }
-    }
-  }
-
-  void _shareTransferNotice({
-    required String opId,
-    required double amount,
-    required String recipientName,
-    required String recipientAccount,
-  }) {
-    final text = 'إشعار تحويل مالي ناجح - تطبيق القحوم للسداد الإلكتروني\n'
-        'رقم العملية: $opId\n'
-        'المستلم: $recipientName ($recipientAccount)\n'
-        'المبلغ: ${NumberFormat('#,##0').format(amount)} ر.ي\n'
-        'التاريخ: ${DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now())}\n'
-        'شكراً لاستخدامكم تطبيق القحوم لخدمات التسديد والتحويل.';
-    Share.share(text);
-  }
-
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: StarTheme.scaffoldLightBg,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back_ios_new_rounded,
-                color: StarTheme.textDark, size: 20),
-            onPressed: () => Navigator.pop(context),
-          ),
-          centerTitle: true,
-          title: Text(
-            'تحويل لمشترك',
-            style: StarTheme.font(
-              fontSize: 19,
-              fontWeight: FontWeight.w900,
-              color: StarTheme.textDark,
+    return AppLoadingOverlay.wrapPopScope(
+      extraBlocked: () => _isSubmitting,
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          backgroundColor: StarTheme.scaffoldLightBg,
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_back_ios_new_rounded,
+                  color: StarTheme.textDark, size: 20),
+              onPressed: () => Navigator.pop(context),
+            ),
+            centerTitle: true,
+            title: Text(
+              'تحويل لمشترك',
+              style: StarTheme.font(
+                fontSize: 19,
+                fontWeight: FontWeight.w900,
+                color: StarTheme.textDark,
+              ),
             ),
           ),
-        ),
-        body: StreamBuilder<Map<String, dynamic>>(
-          stream: AuthService.instance.watchProfile(),
-          builder: (context, snapshot) {
-            final profile = snapshot.data ?? {};
-            _currentBalance =
-                (profile['balance'] as num?)?.toDouble() ?? 0.0;
-            _myAccountNumber = profile['accountNumber']?.toString() ?? '';
-            _myFullName = profile['fullName'] ?? profile['name'] ?? '';
-            _myPhone = profile['phoneNumber']?.toString() ?? '';
+          body: StreamBuilder<Map<String, dynamic>>(
+            stream: AuthService.instance.watchProfile(),
+            builder: (context, snapshot) {
+              final profile = snapshot.data ?? {};
+              _currentBalance = (profile['balance'] as num?)?.toDouble() ?? 0.0;
+              _myAccountNumber = profile['accountNumber']?.toString() ?? '';
+              _myFullName = profile['fullName'] ?? profile['name'] ?? '';
+              _myPhone = profile['phoneNumber']?.toString() ?? '';
 
-            final double enteredAmount = double.tryParse(
-                    _amountController.text.trim().replaceAll(RegExp(r'[^0-9.]'), '')) ??
-                0.0;
+              final double enteredAmount = double.tryParse(_amountController
+                      .text
+                      .trim()
+                      .replaceAll(RegExp(r'[^0-9.]'), '')) ??
+                  0.0;
 
-            return SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 20),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 18, vertical: 16),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFFB20443), Color(0xFF800230)],
-                          begin: Alignment.topRight,
-                          end: Alignment.bottomLeft,
+              return SingleChildScrollView(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 20),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 18, vertical: 16),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFFA91919), Color(0xFF800230)],
+                            begin: Alignment.topRight,
+                            end: Alignment.bottomLeft,
+                          ),
+                          borderRadius: BorderRadius.circular(20),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFFA91919)
+                                  .withValues(alpha: 0.28),
+                              blurRadius: 16,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
                         ),
-                        borderRadius: BorderRadius.circular(20),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFFB20443).withValues(alpha: 0.28),
-                            blurRadius: 16,
-                            offset: const Offset(0, 6),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        textDirection: TextDirection.rtl,
-                        children: [
-                          Container(
-                            width: 48,
-                            height: 48,
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: const Icon(
-                              Icons.account_balance_wallet_rounded,
-                              color: Colors.white,
-                              size: 26,
-                            ),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'رصيدك المتاح للتحويل',
-                                  style: StarTheme.font(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.white.withValues(alpha: 0.9),
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  '${NumberFormat('#,##0.00').format(_currentBalance)} ر.ي',
-                                  style: StarTheme.font(
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.w900,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    Container(
-                      padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(22),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.035),
-                            blurRadius: 14,
-                            offset: const Offset(0, 5),
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _buildRecipientSection(),
-                          const SizedBox(height: 18),
-
-                          _buildAmountSection(enteredAmount),
-                          const SizedBox(height: 18),
-
-                          _buildNoteSection(),
-                          const SizedBox(height: 26),
-
-                          SizedBox(
-                            height: 52,
-                            child: FilledButton(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: const Color(0xFFB20443),
-                                elevation: 1,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
+                        child: Row(
+                          textDirection: TextDirection.rtl,
+                          children: [
+                            Container(
+                              width: 48,
+                              height: 48,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(14),
                               ),
-                              onPressed:
-                                  _isSubmitting ? null : _startTransferProcess,
-                              child: _isSubmitting
-                                  ? const SizedBox(
-                                      height: 24,
-                                      width: 24,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.5,
-                                        color: Colors.white,
-                                      ),
-                                    )
-                                  : Text(
-                                      'تأكيد التحويل',
-                                      style: StarTheme.font(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.white,
-                                      ),
-                                    ),
+                              child: const Icon(
+                                Icons.account_balance_wallet_rounded,
+                                color: Colors.white,
+                                size: 26,
+                              ),
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'رصيدك المتاح للتحويل',
+                                    style: StarTheme.font(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color:
+                                          Colors.white.withValues(alpha: 0.9),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    '${NumberFormat('#,##0.00').format(_currentBalance)} ر.ي',
+                                    style: StarTheme.font(
+                                      fontSize: 22,
+                                      fontWeight: FontWeight.w900,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 24),
-                  ],
+                      Container(
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(22),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.035),
+                              blurRadius: 14,
+                              offset: const Offset(0, 5),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _buildRecipientSection(),
+                            const SizedBox(height: 18),
+                            _buildAmountSection(enteredAmount),
+                            const SizedBox(height: 18),
+                            _buildNoteSection(),
+                            const SizedBox(height: 26),
+                            SizedBox(
+                              height: 52,
+                              child: FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xFFA91919),
+                                  elevation: 1,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                ),
+                                onPressed: _isSubmitting
+                                    ? null
+                                    : _startTransferProcess,
+                                child: _isSubmitting
+                                    ? const SizedBox(
+                                        height: 24,
+                                        width: 24,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.5,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : Text(
+                                        'تأكيد التحويل',
+                                        style: StarTheme.font(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                    ],
+                  ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );
@@ -1452,7 +1324,7 @@ class _TransferToSubscriberScreenState
               style: StarTheme.font(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
-                color: const Color(0xFFB20443),
+                color: const Color(0xFFA91919),
               ),
             ),
           ),
@@ -1522,8 +1394,8 @@ class _TransferToSubscriberScreenState
                       color: const Color(0xFF94A3B8),
                       fontWeight: FontWeight.w500,
                     ),
-                    contentPadding: const EdgeInsets.symmetric(
-                        vertical: 12, horizontal: 4),
+                    contentPadding:
+                        const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
                   ),
                 ),
               ),
@@ -1598,8 +1470,7 @@ class _QrBarcodeScannerPageState extends State<_QrBarcodeScannerPage> {
               },
             ),
             IconButton(
-              icon:
-                  const Icon(Icons.cameraswitch_rounded, color: Colors.white),
+              icon: const Icon(Icons.cameraswitch_rounded, color: Colors.white),
               onPressed: () => _controller.switchCamera(),
             ),
           ],
@@ -1611,7 +1482,6 @@ class _QrBarcodeScannerPageState extends State<_QrBarcodeScannerPage> {
               controller: _controller,
               onDetect: _onDetect,
             ),
-
             Container(
               width: 260,
               height: 260,
@@ -1620,7 +1490,6 @@ class _QrBarcodeScannerPageState extends State<_QrBarcodeScannerPage> {
                 borderRadius: BorderRadius.circular(24),
               ),
             ),
-
             Positioned(
               bottom: 40,
               left: 20,

@@ -8,13 +8,15 @@ import 'package:myapp/screens/recharge_screen.dart';
 import 'package:myapp/screens/networks_screen.dart';
 import 'package:myapp/screens/service_placeholder_screen.dart';
 import 'package:myapp/screens/star_account_screen.dart';
+import 'package:myapp/screens/my_account_screen.dart';
+import 'package:myapp/screens/reports_screen.dart';
 import 'package:myapp/screens/transfer_to_subscriber_screen.dart';
 import 'package:myapp/screens/feed_account_screen.dart';
 import 'package:myapp/screens/games_gallery_screen.dart';
 import 'package:myapp/screens/technical_support_screen.dart';
+import 'package:myapp/services/app_config_service.dart';
 import 'package:myapp/services/auth_service.dart';
 import 'package:myapp/services/local_network_service.dart';
-import 'package:myapp/services/device_service.dart';
 import 'package:myapp/services/notification_service.dart';
 import 'package:myapp/services/star_receipt_service.dart';
 import 'package:myapp/theme/star_theme.dart';
@@ -29,7 +31,17 @@ class StarHomeScreen extends StatefulWidget {
 class _StarHomeScreenState extends State<StarHomeScreen>
     with TickerProviderStateMixin {
   int _currentTab = 0;
+  final List<int> _tabVisitVersion = [0, 0, 0, 0, 0];
   bool _isBalanceVisible = false;
+
+  void _selectTab(int index) {
+    setState(() {
+      if (_currentTab != index) {
+        _tabVisitVersion[index]++;
+      }
+      _currentTab = index;
+    });
+  }
   late final PageController _bannerController;
   int _currentBannerIndex = 0;
   Timer? _bannerTimer;
@@ -37,11 +49,6 @@ class _StarHomeScreenState extends State<StarHomeScreen>
 
   String _txCategoryFilter = 'الكل';
   DateTimeRange? _txDateRange;
-  int _txLimit = 10;
-  bool _isLoadingMoreTx = false;
-  double _cachedBalance = 0.0;
-  Map<String, dynamic> _cachedProfile = const {};
-  int _favoritesTabKey = 0;
 
 
 
@@ -56,7 +63,6 @@ class _StarHomeScreenState extends State<StarHomeScreen>
     NetworksScreen.preloadFavorites();
     _bannerController = PageController();
     _startBannerTimer();
-    DeviceService.instance.registerCurrentDevice();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       NotificationService.instance.requestNotificationPermission();
       final user = AuthService.instance.currentUser;
@@ -93,39 +99,14 @@ class _StarHomeScreenState extends State<StarHomeScreen>
 
   void _openService(String title, IconData icon) {
     if (title == 'سجل العمليات') {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => Directionality(
-            textDirection: TextDirection.rtl,
-            child: Scaffold(
-              backgroundColor: StarTheme.scaffoldLightBg,
-              appBar: AppBar(
-                backgroundColor: Colors.transparent,
-                elevation: 0,
-                centerTitle: true,
-                leading: IconButton(
-                  icon: const Icon(Icons.arrow_back_ios_new_rounded,
-                      color: StarTheme.textDark, size: 20),
-                  onPressed: () => Navigator.pop(context),
-                ),
-                title: Text(
-                  'سجل العمليات',
-                  style: StarTheme.font(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w900,
-                    color: StarTheme.textDark,
-                  ),
-                ),
-              ),
-              body: _buildTransactionsTab(_cachedBalance, _cachedProfile, isPushed: true),
-            ),
-          ),
-        ),
-      );
+      _selectTab(2);
       return;
     }
     if (title == 'تسديد رصيد') {
+      if (AppConfigService.instance.isAllServicesDisabled) {
+        AppConfigService.instance.ensureServiceAvailable(context, 'all');
+        return;
+      }
       Navigator.push(
         context,
         MaterialPageRoute(
@@ -135,6 +116,10 @@ class _StarHomeScreenState extends State<StarHomeScreen>
       return;
     }
     if (title == 'المدفوعات') {
+      if (AppConfigService.instance.isAllServicesDisabled) {
+        AppConfigService.instance.ensureServiceAvailable(context, 'all');
+        return;
+      }
       showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
@@ -146,6 +131,9 @@ class _StarHomeScreenState extends State<StarHomeScreen>
       return;
     }
     if (title == 'الشبكات') {
+      if (!AppConfigService.instance.ensureServiceAvailable(context, 'networks')) {
+        return;
+      }
       Navigator.push(
         context,
         MaterialPageRoute(builder: (_) => const NetworksScreen()),
@@ -153,6 +141,9 @@ class _StarHomeScreenState extends State<StarHomeScreen>
       return;
     }
     if (title == 'المفضلة') {
+      if (!AppConfigService.instance.ensureServiceAvailable(context, 'networks')) {
+        return;
+      }
       Navigator.push(
         context,
         MaterialPageRoute(
@@ -162,6 +153,9 @@ class _StarHomeScreenState extends State<StarHomeScreen>
       return;
     }
     if (title == 'تحويل لمشترك') {
+      if (!AppConfigService.instance.ensureServiceAvailable(context, 'transfer')) {
+        return;
+      }
       Navigator.push(
         context,
         MaterialPageRoute(
@@ -171,6 +165,10 @@ class _StarHomeScreenState extends State<StarHomeScreen>
       return;
     }
     if (title == 'غذي حسابك') {
+      if (!AppConfigService.instance
+          .ensureServiceAvailable(context, 'feed_account')) {
+        return;
+      }
       Navigator.push(
         context,
         MaterialPageRoute(
@@ -180,6 +178,10 @@ class _StarHomeScreenState extends State<StarHomeScreen>
       return;
     }
     if (title == 'معرض الألعاب') {
+      if (AppConfigService.instance.isAllServicesDisabled) {
+        AppConfigService.instance.ensureServiceAvailable(context, 'all');
+        return;
+      }
       Navigator.push(
         context,
         MaterialPageRoute(
@@ -383,43 +385,71 @@ class _StarHomeScreenState extends State<StarHomeScreen>
 
           final profile = snapshot.data!;
           final balance = (profile['balance'] as num?)?.toDouble() ?? 0.0;
-          _cachedProfile = profile;
-          _cachedBalance = balance;
           final rawName = profile['fullName'] ?? profile['name'] ?? 'ماجد';
           final firstName = rawName
               .toString()
               .split(' ')
               .firstWhere((e) => e.isNotEmpty, orElse: () => 'أهلاً');
 
-          return Scaffold(
-            extendBody: true,
-            backgroundColor: Colors.transparent,
-            body: Container(
-              width: double.infinity,
-              height: double.infinity,
-              decoration: const BoxDecoration(
-                gradient: StarTheme.dashboardBgGradient,
-              ),
-              child: SafeArea(
-                top: _currentTab != 1, // السماح لصفحة الدعم بالامتداد تحت شريط الحالة الأحمر
-                bottom: false,
-                child: IndexedStack(
-                  index: _currentTab,
-                  children: [
-                    _buildDashboardTab(balance, firstName, profile),
-                    _buildSupportTab(),
-                    _buildTransactionsTab(balance, profile),
-                    _buildProfileTab(profile),
-                    NetworksScreen(
-                      key: ValueKey('fav_tab_$_favoritesTabKey'),
-                      favoritesOnly: true,
-                      onBackToHome: () => setState(() => _currentTab = 0),
-                    ),
-                  ],
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: _currentTab == 4
+                ? const SystemUiOverlayStyle(
+                    statusBarColor: Colors.transparent,
+                    statusBarIconBrightness: Brightness.light,
+                    statusBarBrightness: Brightness.dark,
+                  )
+                : const SystemUiOverlayStyle(
+                    statusBarColor: Colors.transparent,
+                    statusBarIconBrightness: Brightness.dark,
+                    statusBarBrightness: Brightness.light,
+                  ),
+            child: Scaffold(
+              extendBody: true,
+              backgroundColor: Colors.transparent,
+              body: Container(
+                width: double.infinity,
+                height: double.infinity,
+                decoration: const BoxDecoration(
+                  gradient: StarTheme.dashboardBgGradient,
+                ),
+                child: SafeArea(
+                  top: _currentTab != 4,
+                  bottom: false,
+                  child: IndexedStack(
+                    index: _currentTab,
+                    children: [
+                      KeyedSubtree(
+                        key: ValueKey('tab_0_${_tabVisitVersion[0]}'),
+                        child: _buildDashboardTab(balance, firstName, profile),
+                      ),
+                      KeyedSubtree(
+                        key: ValueKey('tab_1_${_tabVisitVersion[1]}'),
+                        child: ReportsScreen(
+                          profile: profile,
+                          balance: balance,
+                        ),
+                      ),
+                      KeyedSubtree(
+                        key: ValueKey('tab_2_${_tabVisitVersion[2]}'),
+                        child: _buildTransactionsTab(balance, profile),
+                      ),
+                      KeyedSubtree(
+                        key: ValueKey('tab_3_${_tabVisitVersion[3]}'),
+                        child: _buildProfileTab(profile),
+                      ),
+                      KeyedSubtree(
+                        key: ValueKey('tab_4_${_tabVisitVersion[4]}'),
+                        child: MyAccountScreen(
+                          profile: profile,
+                          balance: balance,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
+              bottomNavigationBar: _buildBottomNav(),
             ),
-            bottomNavigationBar: _buildBottomNav(),
           );
         },
       ),
@@ -602,7 +632,7 @@ class _StarHomeScreenState extends State<StarHomeScreen>
                   width: 130,
                   height: 175,
                   decoration: BoxDecoration(
-                    color: const Color(0xFF734958).withValues(alpha: 0.28),
+                    color: const Color(0xFF7D1111).withValues(alpha: 0.28),
                     borderRadius: BorderRadius.circular(26),
                     border: Border.all(
                       color: Colors.white.withValues(alpha: 0.3),
@@ -620,7 +650,7 @@ class _StarHomeScreenState extends State<StarHomeScreen>
                   width: 130,
                   height: 175,
                   decoration: BoxDecoration(
-                    color: const Color(0xFF734958).withValues(alpha: 0.28),
+                    color: const Color(0xFF7D1111).withValues(alpha: 0.28),
                     borderRadius: BorderRadius.circular(26),
                     border: Border.all(
                       color: Colors.white.withValues(alpha: 0.3),
@@ -637,9 +667,9 @@ class _StarHomeScreenState extends State<StarHomeScreen>
               decoration: BoxDecoration(
                 gradient: const LinearGradient(
                   colors: [
-                    Color(0xFFD4145A),
-                    Color(0xFFB20443),
-                    Color(0xFF7A002C),
+                    Color(0xFFC42D2D),
+                    Color(0xFFA91919),
+                    Color(0xFF7D1111),
                   ],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
@@ -647,7 +677,7 @@ class _StarHomeScreenState extends State<StarHomeScreen>
                 borderRadius: BorderRadius.circular(28),
                 boxShadow: [
                   BoxShadow(
-                    color: const Color(0xFFB20443).withValues(alpha: 0.38),
+                    color: const Color(0xFFA91919).withValues(alpha: 0.38),
                     blurRadius: 24,
                     offset: const Offset(0, 10),
                   ),
@@ -924,7 +954,7 @@ class _StarHomeScreenState extends State<StarHomeScreen>
               ),
             ),
             InkWell(
-              onTap: () => setState(() => _currentTab = 2),
+              onTap: () => _selectTab(2),
               child: Row(
                 children: [
                   Text(
@@ -938,6 +968,7 @@ class _StarHomeScreenState extends State<StarHomeScreen>
                   const SizedBox(width: 2),
                   const Icon(
                     Icons.chevron_left_rounded,
+                    textDirection: TextDirection.ltr,
                     size: 18,
                     color: StarTheme.primaryBlue,
                   ),
@@ -954,7 +985,7 @@ class _StarHomeScreenState extends State<StarHomeScreen>
 
   Widget _buildTransactionFeed({int? limit}) {
     return StreamBuilder<List<Map<String, dynamic>>>(
-      stream: AuthService.instance.watchTransactions(limit: limit ?? 2),
+      stream: AuthService.instance.watchTransactions(limit: 15),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return _buildEmptyTransactions(
@@ -970,12 +1001,7 @@ class _StarHomeScreenState extends State<StarHomeScreen>
           );
         }
 
-        final transactions = snapshot.data!
-            .where((tx) =>
-                tx['isWithdrawal'] != true &&
-                tx['type'] != 'withdrawal' &&
-                !'${tx['transactionType'] ?? tx['t'] ?? ''}'.contains('سحب رصيد'))
-            .toList();
+        final transactions = _filterTransactions(snapshot.data!, 'الكل', null);
         if (transactions.isEmpty) {
           return _buildEmptyTransactions('لا توجد عمليات حتى الآن.');
         }
@@ -1156,7 +1182,7 @@ class _StarHomeScreenState extends State<StarHomeScreen>
         transaction['date'];
     DateTime? date;
     if (value is Timestamp) {
-      date = value.toDate();
+      date = value.toDate().toUtc().add(const Duration(hours: 3));
     } else if (value is DateTime) {
       date = value;
     } else if (value is String) {
@@ -1175,6 +1201,9 @@ class _StarHomeScreenState extends State<StarHomeScreen>
       date = n < 10000000000
           ? DateTime.fromMillisecondsSinceEpoch(n * 1000)
           : DateTime.fromMillisecondsSinceEpoch(n);
+    }
+    if (date != null && date.isUtc) {
+      date = date.add(const Duration(hours: 3));
     }
     date ??= DateTime.now();
 
@@ -1404,9 +1433,9 @@ class _StarHomeScreenState extends State<StarHomeScreen>
                     ),
                     _buildNavItem(
                       index: 1,
-                      label: 'الدعم',
-                      icon: Icons.headset_mic_outlined,
-                      activeIcon: Icons.headset_mic_rounded,
+                      label: 'التقارير',
+                      icon: Icons.bar_chart_outlined,
+                      activeIcon: Icons.bar_chart_rounded,
                     ),
                     const SizedBox(width: 58), // Space reserved for center raised heart button
                     _buildNavItem(
@@ -1417,9 +1446,9 @@ class _StarHomeScreenState extends State<StarHomeScreen>
                     ),
                     _buildNavItem(
                       index: 3,
-                      label: 'حسابي',
-                      icon: Icons.person_outline_rounded,
-                      activeIcon: Icons.person_rounded,
+                      label: 'الإعدادات',
+                      icon: Icons.settings_outlined,
+                      activeIcon: Icons.settings_rounded,
                     ),
                   ],
                 ),
@@ -1428,16 +1457,27 @@ class _StarHomeScreenState extends State<StarHomeScreen>
           ),
 
           Positioned(
-            top: 2,
-            child: _CenterHeartNavButton(
-              isSelected: _currentTab == 4,
-              onTap: () {
-                NetworksScreen.favoritesUpdateNotifier.value++;
-                setState(() {
-                  _favoritesTabKey++;
-                  _currentTab = 4;
-                });
-              },
+            top: 0,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _CenterHeartNavButton(
+                  isSelected: _currentTab == 4,
+                  onTap: () => _selectTab(4),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'حسابي',
+                  style: StarTheme.font(
+                    fontSize: 11,
+                    fontWeight:
+                        _currentTab == 4 ? FontWeight.w800 : FontWeight.w600,
+                    color: _currentTab == 4
+                        ? StarTheme.primaryBerry
+                        : StarTheme.textMuted,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -1454,7 +1494,7 @@ class _StarHomeScreenState extends State<StarHomeScreen>
     final isSelected = _currentTab == index;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => setState(() => _currentTab = index),
+      onTap: () => _selectTab(index),
       child: SizedBox(
         width: 62,
         child: Column(
@@ -1518,13 +1558,6 @@ class _StarHomeScreenState extends State<StarHomeScreen>
     );
   }
 
-  Widget _buildSupportTab() {
-    return TechnicalSupportScreen(
-      showBackButton: false,
-      onBackToHome: () => setState(() => _currentTab = 0),
-    );
-  }
-
   Widget _buildTransactionsTab(double balance, Map<String, dynamic> profile,
       {bool isPushed = false}) {
     final customerName =
@@ -1533,7 +1566,7 @@ class _StarHomeScreenState extends State<StarHomeScreen>
         (profile['phone'] ?? profile['phoneNumber'] ?? '').toString();
 
     return StreamBuilder<List<Map<String, dynamic>>>(
-      stream: AuthService.instance.watchTransactions(limit: _txLimit),
+      stream: AuthService.instance.watchTransactions(),
       builder: (context, snapshot) {
         final allTransactions = snapshot.data ?? [];
         final filteredList = _filterTransactions(
@@ -1542,266 +1575,175 @@ class _StarHomeScreenState extends State<StarHomeScreen>
           _txDateRange,
         );
 
-        return NotificationListener<ScrollNotification>(
-          onNotification: (scrollInfo) {
-            if (scrollInfo.metrics.pixels >=
-                    scrollInfo.metrics.maxScrollExtent - 200 &&
-                allTransactions.length >= _txLimit &&
-                !_isLoadingMoreTx) {
-              _isLoadingMoreTx = true;
-              setState(() {
-                _txLimit += 10;
-              });
-              Future.delayed(const Duration(milliseconds: 600), () {
-                _isLoadingMoreTx = false;
-              });
-            }
-            return false;
-          },
-          child: ListView(
-            physics: const BouncingScrollPhysics(),
-            padding: EdgeInsets.fromLTRB(16, 12, 16, isPushed ? 30 : 100),
-            children: [
-              if (!isPushed)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4, bottom: 8),
-                  child: Center(
-                    child: Text(
-                      'سجل العمليات',
-                      style: StarTheme.font(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w900,
-                        color: StarTheme.textDark,
-                      ),
+        return ListView(
+          physics: const BouncingScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(16, 12, 16, isPushed ? 30 : 100),
+          children: [
+            if (!isPushed)
+              Padding(
+                padding: const EdgeInsets.only(top: 4, bottom: 10),
+                child: Center(
+                  child: Text(
+                    'سجل العمليات',
+                    style: StarTheme.font(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w900,
+                      color: StarTheme.textDark,
                     ),
                   ),
                 ),
-
-              Container(
-                margin: const EdgeInsets.only(top: 4, bottom: 12),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.03),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(7),
-                          decoration: BoxDecoration(
-                            color: StarTheme.primaryBerry.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(
-                            Icons.description_outlined,
-                            color: StarTheme.primaryBerry,
-                            size: 18,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          'كشف الحساب',
-                          style: StarTheme.font(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
-                            color: const Color(0xFF0F172A),
-                          ),
-                        ),
-                      ],
-                    ),
-                    FilledButton.icon(
-                      onPressed: () => _showExportStatementDialog(
-                        allTransactions: allTransactions,
-                        profile: profile,
-                        currentBalance: balance,
-                      ),
-                      icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
-                      label: Text(
-                        'كشف PDF',
-                        style: StarTheme.font(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: StarTheme.primaryBerry,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 8),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
               ),
 
-              const SizedBox(height: 12),
-
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.calendar_month_rounded,
-                          size: 20,
-                          color: StarTheme.primaryBerry,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          _txDateRange == null
-                              ? 'كل الفترات'
-                              : 'من ${_txDateRange!.start.day}/${_txDateRange!.start.month} إلى ${_txDateRange!.end.day}/${_txDateRange!.end.month}',
-                          style: StarTheme.font(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w800,
-                            color: const Color(0xFF0F172A),
-                          ),
-                        ),
-                      ],
-                    ),
-                    Row(
-                      children: [
-                        if (_txDateRange != null) ...[
-                          InkWell(
-                            onTap: () => setState(() => _txDateRange = null),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFF1F5F9),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                'إلغاء',
-                                style: StarTheme.font(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: const Color(0xFF64748B),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                        ],
-                        InkWell(
-                          onTap: _showDateFilterSheet,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color:
-                                  StarTheme.primaryBerry.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              'تغيير الفترة',
-                              style: StarTheme.font(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                                color: StarTheme.primaryBerry,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              child: Row(
+                children: [
+                  for (final cat in const [
+                    'الكل',
+                    'السداد',
+                    'الشبكات',
+                    'المدفوعات',
+                    'الألعاب',
+                  ]) ...[
+                    _buildCategoryFilterChip(cat),
+                    const SizedBox(width: 6),
                   ],
-                ),
+                ],
               ),
+            ),
 
-              const SizedBox(height: 12),
+            const SizedBox(height: 14),
 
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                child: Row(
-                  children: [
-                    for (final cat in const [
-                      'الكل',
-                      'السداد',
-                      'الشبكات',
-                      'المدفوعات',
-                      'الإيداعات',
-                      'الألعاب',
-                      'التحويلات',
-                    ]) ...[
-                      _buildCategoryFilterChip(cat),
-                      const SizedBox(width: 6),
-                    ],
-                  ],
+            if (snapshot.connectionState == ConnectionState.waiting && allTransactions.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(40),
+                child: Center(
+                  child:
+                      CircularProgressIndicator(color: StarTheme.primaryBerry),
                 ),
+              )
+            else if (filteredList.isEmpty)
+              _buildEmptyTransactions(
+                'لا توجد عمليات تطابق معايير التصفية المحددة.',
+              )
+            else ...[
+              _buildGroupedTransactionsList(
+                filteredList,
+                customerName: customerName,
+                customerPhone: customerPhone,
               ),
-
-              const SizedBox(height: 14),
-
-              if (snapshot.connectionState == ConnectionState.waiting && allTransactions.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(40),
-                  child: Center(
-                    child:
-                        CircularProgressIndicator(color: StarTheme.primaryBerry),
-                  ),
-                )
-              else if (filteredList.isEmpty)
-                _buildEmptyTransactions(
-                  'لا توجد عمليات تطابق معايير التصفية المحددة.',
-                )
-              else ...[
-                Column(
-                  children: [
-                    for (var index = 0; index < filteredList.length; index++) ...[
-                      RepaintBoundary(
-                        child: _buildFirestoreTransactionCard(
-                          filteredList[index],
-                          customerName: customerName,
-                          customerPhone: customerPhone,
-                        ),
-                      ),
-                      if (index < filteredList.length - 1)
-                        const SizedBox(height: 8),
-                    ],
-                  ],
-                ),
-                if (allTransactions.length >= _txLimit)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 14),
-                    child: Center(
-                      child: SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: StarTheme.primaryBerry,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
             ],
-          ),
+          ],
         );
       },
+    );
+  }
+
+  Widget _buildGroupedTransactionsList(
+    List<Map<String, dynamic>> list, {
+    required String customerName,
+    required String customerPhone,
+  }) {
+    const arabicDays = [
+      'الإثنين',
+      'الثلاثاء',
+      'الأربعاء',
+      'الخميس',
+      'الجمعة',
+      'السبت',
+      'الأحد',
+    ];
+
+    DateTime extractTxDate(Map<String, dynamic> tx) {
+      final raw = tx['transactionDate'] ??
+          tx['timestamp'] ??
+          tx['createdAt'] ??
+          tx['d'] ??
+          tx['date'];
+      if (raw is Timestamp) return raw.toDate();
+      if (raw is DateTime) return raw;
+      if (raw != null) {
+        final parsed = DateTime.tryParse(raw.toString());
+        if (parsed != null) return parsed;
+      }
+      return DateTime.now();
+    }
+
+    final Map<String, List<Map<String, dynamic>>> grouped = {};
+    final Map<String, DateTime> groupDateObj = {};
+
+    for (final tx in list) {
+      final dt = extractTxDate(tx);
+      final key =
+          '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+      grouped.putIfAbsent(key, () => []).add(tx);
+      groupDateObj.putIfAbsent(key, () => dt);
+    }
+
+    final groupKeys = grouped.keys.toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var gIndex = 0; gIndex < groupKeys.length; gIndex++) ...[
+          Builder(
+            builder: (_) {
+              final dateKey = groupKeys[gIndex];
+              final dt = groupDateObj[dateKey] ?? DateTime.now();
+              final dayName = arabicDays[dt.weekday - 1];
+              final headerText = '$dayName $dateKey';
+              return Container(
+                margin: EdgeInsets.only(top: gIndex == 0 ? 0 : 14, bottom: 10),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                decoration: BoxDecoration(
+                  color: StarTheme.primaryBerry,
+                  borderRadius: BorderRadius.circular(22),
+                  boxShadow: [
+                    BoxShadow(
+                      color: StarTheme.primaryBerry.withValues(alpha: 0.25),
+                      blurRadius: 8,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      headerText,
+                      style: StarTheme.font(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w900,
+                        color: Colors.white,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    const Icon(
+                      Icons.calendar_month_rounded,
+                      size: 18,
+                      color: Colors.white,
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+          for (var i = 0; i < grouped[groupKeys[gIndex]]!.length; i++) ...[
+            RepaintBoundary(
+              child: _buildFirestoreTransactionCard(
+                grouped[groupKeys[gIndex]]![i],
+                customerName: customerName,
+                customerPhone: customerPhone,
+              ),
+            ),
+            if (i < grouped[groupKeys[gIndex]]!.length - 1)
+              const SizedBox(height: 8),
+          ],
+        ],
+      ],
     );
   }
 
@@ -1850,55 +1792,98 @@ class _StarHomeScreenState extends State<StarHomeScreen>
     DateTimeRange? dateRange,
   ) {
     return list.where((tx) {
-      if (tx['isWithdrawal'] == true ||
+      final type = '${tx['transactionType'] ?? tx['t'] ?? ''}'.toLowerCase();
+      final op = '${tx['op'] ?? tx['operatorName'] ?? ''}'.toLowerCase();
+      final net = '${tx['net'] ?? ''}'.toLowerCase();
+      final cat = '${tx['cat'] ?? tx['category'] ?? ''}'.toLowerCase();
+      final note = '${tx['note'] ?? tx['notes'] ?? ''}'.toLowerCase();
+      final direction = '${tx['direction'] ?? tx['dir'] ?? ''}'.toLowerCase();
+      final fullText = '$type $op $net $cat $note';
+
+      // استبعاد السندات (القبض والصرف) والتحويلات والعمولات من سجل العمليات (تظهر فقط في التقارير)
+      final isDepositOrCredit = direction == 'credit' ||
+          type.contains('إيداع') ||
+          type.contains('ايداع') ||
+          type.contains('تغذية') ||
+          cat.contains('إيداع') ||
+          cat.contains('ايداع') ||
+          net.contains('إيداع') ||
+          net.contains('ايداع');
+      final isWithdrawal = tx['isWithdrawal'] == true ||
           tx['type'] == 'withdrawal' ||
-          '${tx['transactionType'] ?? tx['t'] ?? ''}'.contains('سحب رصيد')) {
+          type.contains('سحب') ||
+          cat.contains('سحب');
+      final isTransfer = type.contains('تحويل') ||
+          type.contains('مشترك') ||
+          cat.contains('تحويل');
+      final isMonthlyComm =
+          cat.contains('عمولة شهرية') || type.contains('عمولة شهر');
+
+      if (isDepositOrCredit || isWithdrawal || isTransfer || isMonthlyComm) {
         return false;
       }
 
-      final type = '${tx['transactionType'] ?? tx['t'] ?? ''}'.toLowerCase();
-      final direction = '${tx['direction'] ?? ''}'.toLowerCase();
+      final isNetworkCard =
+          '${tx['cardNumber'] ?? ''}'.trim().isNotEmpty ||
+              type.contains('شبك') ||
+              type.contains('كرت') ||
+              cat.contains('شبك') ||
+              fullText.contains('شراء كرت') ||
+              fullText.contains('وايرلس') ||
+              fullText.contains('واي فاي');
+
+      final isUtilityPayment = fullText.contains('وادي') ||
+          fullText.contains('الوادي') ||
+          fullText.contains('ماء') ||
+          fullText.contains('مياه') ||
+          fullText.contains('كهرب');
+
+      final isGame = fullText.contains('لعب') ||
+          fullText.contains('ألعاب') ||
+          fullText.contains('العاب') ||
+          fullText.contains('ببجي') ||
+          fullText.contains('pubg') ||
+          fullText.contains('فري فاير') ||
+          fullText.contains('freefire');
+
+      final isTelecomPayment = !isNetworkCard &&
+          !isUtilityPayment &&
+          !isGame &&
+          (fullText.contains('موبايل') ||
+              fullText.contains('yemen') ||
+              fullText.contains('يو') ||
+              fullText.contains('you') ||
+              fullText.contains('سبأ') ||
+              fullText.contains('سبا') ||
+              fullText.contains('saba') ||
+              fullText.contains('واي') ||
+              fullText.contains('why') ||
+              fullText.contains('فورجي') ||
+              fullText.contains('4g') ||
+              fullText.contains('عدن') ||
+              fullText.contains('aden') ||
+              fullText.contains('انترنت') ||
+              fullText.contains('adsl') ||
+              fullText.contains('ثابت') ||
+              fullText.contains('هاتف') ||
+              type.contains('سداد') ||
+              type.contains('رصيد') ||
+              type.contains('باقة') ||
+              type.contains('فوري'));
 
       bool matchesCategory = true;
       switch (category) {
         case 'السداد':
-          matchesCategory = type.contains('سداد') ||
-              type.contains('رصيد') ||
-              type.contains('باقة') ||
-              type.contains('موبايل') ||
-              type.contains('سبأفون') ||
-              type.contains('يو') ||
-              type.contains('واي') ||
-              type.contains('اتصال');
+          matchesCategory = isTelecomPayment;
           break;
         case 'الشبكات':
-          matchesCategory = type.contains('شبك') ||
-              type.contains('كرت') ||
-              type.contains('وايرلس');
+          matchesCategory = isNetworkCard;
           break;
         case 'المدفوعات':
-          matchesCategory = type.contains('مدفوع') ||
-              type.contains('مياه') ||
-              type.contains('كهرباء') ||
-              type.contains('هاتف') ||
-              type.contains('نت') ||
-              type.contains('فاتورة');
-          break;
-        case 'الإيداعات':
-          matchesCategory = type.contains('إيداع') ||
-              type.contains('ايداع') ||
-              type.contains('تغذية') ||
-              direction == 'credit';
+          matchesCategory = isUtilityPayment;
           break;
         case 'الألعاب':
-          matchesCategory = type.contains('لعب') ||
-              type.contains('ألعاب') ||
-              type.contains('العاب') ||
-              type.contains('شحن لعبة');
-          break;
-        case 'التحويلات':
-          matchesCategory = type.contains('تحويل') ||
-              type.contains('مشترك');
+          matchesCategory = isGame;
           break;
         case 'الكل':
         default:
@@ -1930,515 +1915,6 @@ class _StarHomeScreenState extends State<StarHomeScreen>
       }
 
       return true;
-    }).toList();
-  }
-
-  void _showDateFilterSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return Directionality(
-          textDirection: TextDirection.rtl,
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 30),
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 44,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFCBD5E1),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'تحديد فترة عرض العمليات',
-                  style: StarTheme.font(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w900,
-                    color: const Color(0xFF0F172A),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'اختر الفترة الزمنية التي تريد تصفية العمليات وسجل الحساب بناءً عليها:',
-                  style: StarTheme.font(
-                    fontSize: 12,
-                    color: const Color(0xFF64748B),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                for (final item in [
-                  ('كل الفترات', 'عرض كافة العمليات المسجلة'),
-                  ('اليوم', 'العمليات المنفذة اليوم فقط'),
-                  ('اخر 7 ايام', 'العمليات المنفذة خلال آخر 7 أيام'),
-                  ('هذا الشهر', 'العمليات المنفذة خلال الشهر الحالي'),
-                  ('تحديد فترة مخصصة', 'اختيار نطاق تاريخ محدد من وإلى'),
-                ]) ...[
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: InkWell(
-                      onTap: () async {
-                        Navigator.of(ctx).pop();
-                        if (item.$1 == 'تحديد فترة مخصصة') {
-                          final range = await showDateRangePicker(
-                            context: context,
-                            firstDate: DateTime(2023),
-                            lastDate: DateTime(2030),
-                            initialDateRange: _txDateRange,
-                            locale: const Locale('ar'),
-                            builder: (context, child) {
-                              return Theme(
-                                data: Theme.of(context).copyWith(
-                                  colorScheme: const ColorScheme.light(
-                                    primary: StarTheme.primaryBerry,
-                                    onPrimary: Colors.white,
-                                    surface: Colors.white,
-                                    onSurface: Color(0xFF0F172A),
-                                  ),
-                                ),
-                                child: child!,
-                              );
-                            },
-                          );
-                          if (range != null) {
-                            setState(() {
-                              _txDateRange = range;
-                            });
-                          }
-                        } else {
-                          setState(() {
-                            final now = DateTime.now();
-                            switch (item.$1) {
-                              case 'اليوم':
-                                _txDateRange = DateTimeRange(
-                                  start: DateTime(now.year, now.month, now.day),
-                                  end: DateTime(now.year, now.month, now.day, 23, 59, 59),
-                                );
-                                break;
-                              case 'اخر 7 ايام':
-                                _txDateRange = DateTimeRange(
-                                  start: now.subtract(const Duration(days: 7)),
-                                  end: now,
-                                );
-                                break;
-                              case 'هذا الشهر':
-                                _txDateRange = DateTimeRange(
-                                  start: DateTime(now.year, now.month, 1),
-                                  end: now,
-                                );
-                                break;
-                              case 'كل الفترات':
-                              default:
-                                _txDateRange = null;
-                                break;
-                            }
-                          });
-                        }
-                      },
-                      borderRadius: BorderRadius.circular(14),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF8FAFC),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: const Color(0xFFE2E8F0),
-                            width: 1,
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 36,
-                              height: 36,
-                              decoration: BoxDecoration(
-                                color: StarTheme.primaryBerry.withValues(alpha: 0.08),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(
-                                Icons.calendar_today_rounded,
-                                size: 18,
-                                color: StarTheme.primaryBerry,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    item.$1,
-                                    style: StarTheme.font(
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: const Color(0xFF0F172A),
-                                    ),
-                                  ),
-                                  Text(
-                                    item.$2,
-                                    style: StarTheme.font(
-                                      fontSize: 11,
-                                      color: const Color(0xFF64748B),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const Icon(
-                              Icons.arrow_forward_ios_rounded,
-                              size: 14,
-                              color: Color(0xFF94A3B8),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  void _showExportStatementDialog({
-    required List<Map<String, dynamic>> allTransactions,
-    required Map<String, dynamic> profile,
-    required double currentBalance,
-  }) {
-    final customerName =
-        (profile['fullName'] ?? profile['name'] ?? profile['firstName'] ?? 'مستخدم').toString();
-    final customerPhone =
-        (profile['phone'] ?? profile['phoneNumber'] ?? '').toString();
-
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        String selectedPeriod = 'كل الفترات';
-        DateTime? customStart;
-        DateTime? customEnd;
-        bool isExporting = false;
-
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
-            return Directionality(
-              textDirection: TextDirection.rtl,
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  borderRadius:
-                      BorderRadius.vertical(top: Radius.circular(28)),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 44,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFCBD5E1),
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'تحديد فترة كشف الحساب',
-                      style: StarTheme.font(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w900,
-                        color: const Color(0xFF0F172A),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'اختر الفترة الزمنية لإصدار وتصدير كشف الحساب بصيغة PDF الرسمية:',
-                      style: StarTheme.font(
-                        fontSize: 12,
-                        color: const Color(0xFF64748B),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    for (final p in [
-                      'كل الفترات',
-                      'اليوم',
-                      'اخر 7 ايام',
-                      'هذا الشهر',
-                      'تحديد فترة مخصصة',
-                    ]) ...[
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: InkWell(
-                          onTap: () async {
-                            if (p == 'تحديد فترة مخصصة') {
-                              final picked = await showDateRangePicker(
-                                context: ctx,
-                                firstDate: DateTime(2023),
-                                lastDate: DateTime(2030),
-                                locale: const Locale('ar'),
-                              );
-                              if (picked != null) {
-                                setModalState(() {
-                                  selectedPeriod = p;
-                                  customStart = picked.start;
-                                  customEnd = picked.end;
-                                });
-                              }
-                            } else {
-                              setModalState(() => selectedPeriod = p);
-                            }
-                          },
-                          borderRadius: BorderRadius.circular(12),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 11),
-                            decoration: BoxDecoration(
-                              color: selectedPeriod == p
-                                  ? StarTheme.primaryBerry
-                                      .withValues(alpha: 0.08)
-                                  : const Color(0xFFF8FAFC),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: selectedPeriod == p
-                                  ? StarTheme.primaryBerry
-                                  : const Color(0xFFE2E8F0),
-                                width: 1.2,
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  selectedPeriod == p
-                                      ? Icons.radio_button_checked_rounded
-                                      : Icons.radio_button_off_rounded,
-                                  color: selectedPeriod == p
-                                      ? StarTheme.primaryBerry
-                                      : const Color(0xFF94A3B8),
-                                  size: 20,
-                                ),
-                                const SizedBox(width: 10),
-                                Text(
-                                  p,
-                                  style: StarTheme.font(
-                                    fontSize: 13.5,
-                                    fontWeight: selectedPeriod == p
-                                        ? FontWeight.w900
-                                        : FontWeight.w700,
-                                    color: selectedPeriod == p
-                                        ? StarTheme.primaryBerry
-                                        : const Color(0xFF1E293B),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                    if (selectedPeriod == 'تحديد فترة مخصصة' &&
-                        customStart != null &&
-                        customEnd != null) ...[
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Text(
-                          'الفترة المحددة: ${customStart!.day}/${customStart!.month}/${customStart!.year} إلى ${customEnd!.day}/${customEnd!.month}/${customEnd!.year}',
-                          style: StarTheme.font(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w800,
-                            color: StarTheme.primaryBerry,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    const SizedBox(height: 18),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: FilledButton.icon(
-                            onPressed: isExporting
-                                ? null
-                                : () async {
-                                    setModalState(() => isExporting = true);
-                                    try {
-                                      final (fromDate, toDate) =
-                                          _resolveDates(selectedPeriod, customStart, customEnd);
-                                      final fullList = await AuthService.instance.fetchAllUserTransactions();
-                                      final subset = _filterForStatement(
-                                          fullList, fromDate, toDate);
-
-                                      if (ctx.mounted) Navigator.of(ctx).pop();
-                                      await StarReceiptService.instance.printStatement(
-                                        transactions: subset,
-                                        fromDate: fromDate,
-                                        toDate: toDate,
-                                        customerName: customerName,
-                                        customerPhone: customerPhone,
-                                        currentBalance: currentBalance,
-                                      );
-                                    } catch (_) {
-                                      if (ctx.mounted) setModalState(() => isExporting = false);
-                                    }
-                                  },
-                            icon: isExporting
-                                ? const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : const Icon(Icons.print_rounded, size: 18),
-                            label: Text(
-                              'طباعة',
-                              style: StarTheme.font(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: StarTheme.primaryBerry,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: isExporting
-                                ? null
-                                : () async {
-                                    setModalState(() => isExporting = true);
-                                    try {
-                                      final (fromDate, toDate) =
-                                          _resolveDates(selectedPeriod, customStart, customEnd);
-                                      final fullList = await AuthService.instance.fetchAllUserTransactions();
-                                      final subset = _filterForStatement(
-                                          fullList, fromDate, toDate);
-
-                                      if (ctx.mounted) Navigator.of(ctx).pop();
-                                      await StarReceiptService.instance.shareStatement(
-                                        transactions: subset,
-                                        fromDate: fromDate,
-                                        toDate: toDate,
-                                        customerName: customerName,
-                                        customerPhone: customerPhone,
-                                        currentBalance: currentBalance,
-                                      );
-                                    } catch (_) {
-                                      if (ctx.mounted) setModalState(() => isExporting = false);
-                                    }
-                                  },
-                            icon: isExporting
-                                ? const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: StarTheme.primaryBerry,
-                                    ),
-                                  )
-                                : const Icon(Icons.share_rounded, size: 18),
-                            label: Text(
-                              'مشاركة PDF',
-                              style: StarTheme.font(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w800,
-                                color: StarTheme.primaryBerry,
-                              ),
-                            ),
-                            style: OutlinedButton.styleFrom(
-                              side: const BorderSide(
-                                  color: StarTheme.primaryBerry),
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-
-  (DateTime?, DateTime?) _resolveDates(
-    String period,
-    DateTime? customStart,
-    DateTime? customEnd,
-  ) {
-    final now = DateTime.now();
-    switch (period) {
-      case 'اليوم':
-        final today = DateTime(now.year, now.month, now.day);
-        return (today, now);
-      case 'اخر 7 ايام':
-      case 'آخر 7 أيام':
-        return (now.subtract(const Duration(days: 7)), now);
-      case 'هذا الشهر':
-        final monthStart = DateTime(now.year, now.month, 1);
-        return (monthStart, now);
-      case 'تحديد فترة مخصصة':
-      case 'تحديد فترة مخصصة...':
-        return (customStart, customEnd);
-      case 'كل الفترات':
-      case 'كل العمليات':
-      default:
-        return (null, null);
-    }
-  }
-
-  List<Map<String, dynamic>> _filterForStatement(
-    List<Map<String, dynamic>> list,
-    DateTime? from,
-    DateTime? to,
-  ) {
-    if (from == null || to == null) return list;
-    return list.where((tx) {
-      final value = tx['transactionDate'] ?? tx['timestamp'] ?? tx['createdAt'];
-      DateTime? dt;
-      if (value is Timestamp) {
-        dt = value.toDate();
-      } else if (value is DateTime) {
-        dt = value;
-      } else if (value != null) {
-        dt = DateTime.tryParse(value.toString());
-      }
-      if (dt == null) return false;
-      final start = DateTime(from.year, from.month, from.day);
-      final end = DateTime(to.year, to.month, to.day, 23, 59, 59);
-      return !dt.isBefore(start) && !dt.isAfter(end);
     }).toList();
   }
 
@@ -2557,10 +2033,12 @@ class _CenterHeartNavButtonState extends State<_CenterHeartNavButton> {
         duration: const Duration(milliseconds: 140),
         curve: Curves.easeOutCubic,
         child: Container(
-          width: 58,
-          height: 58,
+          width: 52,
+          height: 52,
           decoration: BoxDecoration(
-            color: const Color(0xFF2C2C2E),
+            color: widget.isSelected
+                ? StarTheme.primaryBerry
+                : const Color(0xFF2C2C2E),
             shape: BoxShape.circle,
             boxShadow: [
               BoxShadow(
@@ -2572,9 +2050,9 @@ class _CenterHeartNavButtonState extends State<_CenterHeartNavButton> {
           ),
           child: const Center(
             child: Icon(
-              Icons.favorite_rounded,
+              Icons.person_rounded,
               color: Colors.white,
-              size: 34,
+              size: 30,
             ),
           ),
         ),
@@ -3445,6 +2923,7 @@ class _TransactionDetailSheet extends StatelessWidget {
                       label: 'مشاركة',
                       onTap: () async {
                         await StarReceiptService.instance.shareReceipt(
+                          context: context,
                           transaction: transaction,
                           opId: id,
                           readiness: readiness,
@@ -3485,6 +2964,7 @@ class _TransactionDetailSheet extends StatelessWidget {
                       label: 'طباعة',
                       onTap: () async {
                         await StarReceiptService.instance.printReceipt(
+                          context: context,
                           transaction: transaction,
                           opId: id,
                           readiness: readiness,
@@ -3556,6 +3036,9 @@ class _TransactionDetailSheet extends StatelessWidget {
           }
         }
       }
+    }
+    if (date != null && date.isUtc) {
+      date = date.add(const Duration(hours: 3));
     }
     date ??= DateTime.now();
     final h = date.hour.toString().padLeft(2, '0');
@@ -3776,7 +3259,7 @@ class _TransactionDetailSheet extends StatelessWidget {
             .trim();
 
     final buffer = StringBuffer();
-    buffer.writeln('القحوم لخدمة التسديد والتحويل');
+    buffer.writeln('وفاق لخدمة التسديد والتحويل');
     buffer.writeln('--------------------------------');
     buffer.writeln('سند تنفيذ عملية');
 

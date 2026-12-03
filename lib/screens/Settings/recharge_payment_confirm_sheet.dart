@@ -34,7 +34,7 @@ class RechargePaymentConfirmSheet extends StatelessWidget {
     final solfaVal = solfaAmount ?? 0.0;
     final effectiveBase = finalCalculatedAmount ?? baseAmount;
     final totalAmount = effectiveBase + solfaVal;
-    const Color effectiveColor = Color(0xFFB20443);
+    const Color effectiveColor = Color(0xFFA91919);
 
     return Directionality(
       textDirection: TextDirection.rtl,

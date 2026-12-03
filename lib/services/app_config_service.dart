@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:myapp/utils/app_error_dialog.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class AppUpdateResult {
   final bool isRequired;
+  final bool isForceUpdate;
   final String latestVersion;
   final String title;
   final String message;
@@ -14,6 +16,7 @@ class AppUpdateResult {
 
   const AppUpdateResult({
     required this.isRequired,
+    this.isForceUpdate = false,
     required this.latestVersion,
     required this.title,
     required this.message,
@@ -28,6 +31,8 @@ class AppConfigService {
   static const String currentAppVersion = '1.0.0';
 
   static final ValueNotifier<AppUpdateResult?> updateNotifier = ValueNotifier<AppUpdateResult?>(null);
+  static final ValueNotifier<bool> maintenanceNotifier = ValueNotifier<bool>(false);
+  static final ValueNotifier<int> catalogNotifier = ValueNotifier<int>(0);
 
   static const String _kLocalConfigKey = 'cached_app_config_json_v1';
 
@@ -57,6 +62,8 @@ class AppConfigService {
 
           final updateCheck = parseUpdateResult(decoded);
           updateNotifier.value = updateCheck;
+          maintenanceNotifier.value = decoded['allServicesDisabled'] == true;
+          catalogNotifier.value++;
         }
       },
       onError: (e) {
@@ -88,6 +95,8 @@ class AppConfigService {
         if (decoded is Map<String, dynamic>) {
           _cachedConfig = decoded;
           _localLoaded = true;
+          maintenanceNotifier.value = decoded['allServicesDisabled'] == true;
+          catalogNotifier.value++;
         }
       }
     } catch (e) {
@@ -128,6 +137,7 @@ class AppConfigService {
 
         final updateCheck = parseUpdateResult(decoded);
         updateNotifier.value = updateCheck;
+        maintenanceNotifier.value = decoded['allServicesDisabled'] == true;
         return _cachedConfig;
       }
     } catch (e) {
@@ -154,7 +164,7 @@ class AppConfigService {
     final String message = updateData['message'] ??
         'يرجى تحديث التطبيق إلى الإصدار الأخير لمتابعة استخدامه والتمتع بأحدث الميزات والأمان.';
     final String playStoreUrl = updateData['play_store_url'] ??
-        'https://play.google.com/store/apps/details?id=com.alqahoum.app';
+        'https://play.google.com/store/apps/details?id=com.wefaq.app';
 
     final isNewer = _isVersionNewer(latestVersion, currentAppVersion);
     final bool forceUpdateFlag = updateData['force_update'] == true;
@@ -162,6 +172,7 @@ class AppConfigService {
 
     return AppUpdateResult(
       isRequired: isRequired,
+      isForceUpdate: forceUpdateFlag,
       latestVersion: latestVersion,
       title: title,
       message: message,
@@ -291,7 +302,69 @@ class AppConfigService {
     if (rate == rate.roundToDouble()) {
       return '${rate.toInt()}%';
     }
-    return '${rate.toStringAsFixed(1)}%';
+    final formatted = rate.toStringAsFixed(4).replaceFirst(RegExp(r'\.?0+$'), '');
+    return '$formatted%';
+  }
+
+  bool get isAllServicesDisabled =>
+      _cachedConfig?['allServicesDisabled'] == true;
+
+  String get maintenanceMessage {
+    final msg = (_cachedConfig?['maintenanceMessage'] ?? '').toString().trim();
+    return msg.isNotEmpty
+        ? msg
+        : 'هذه الخدمة متوقفة مؤقتاً للصيانة، يرجى المحاولة لاحقاً.';
+  }
+
+  /// فحص حالة الخدمة من الكاش الحي لمستند Lineage/app_config (0 قراءات إضافية)
+  bool isServiceDisabled(String serviceKey) {
+    if (isAllServicesDisabled) return true;
+    final disabledMap = _cachedConfig?['disabledServices'];
+    if (disabledMap is Map) {
+      return disabledMap[serviceKey] == true;
+    }
+    return false;
+  }
+
+  /// إظهار رسالة الصيانة ومنع المتابعة إذا كانت الخدمة متوقفة
+  bool ensureServiceAvailable(BuildContext context, String serviceKey) {
+    if (!isServiceDisabled(serviceKey)) return true;
+    AppErrorDialog.show(context, maintenanceMessage);
+    return false;
+  }
+
+  /// كتالوج الباقات والفوري والأيقونات المدار من لوحة التحكم (0 قراءات إضافية)
+  Map<String, dynamic> get telecomCatalog {
+    final raw = _cachedConfig?['telecom_catalog'];
+    if (raw is Map) {
+      return Map<String, dynamic>.from(raw);
+    }
+    return const {};
+  }
+
+  List<Map<String, dynamic>> getCatalogSection(
+    String companyKey,
+    String sectionKey,
+  ) {
+    final comp = telecomCatalog[companyKey];
+    if (comp is Map) {
+      final list = comp[sectionKey];
+      if (list is List) {
+        return list
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      }
+    }
+    return const [];
+  }
+
+  String getCatalogIcon(String companyKey) {
+    final comp = telecomCatalog[companyKey];
+    if (comp is Map) {
+      return (comp['iconUrl'] ?? '').toString().trim();
+    }
+    return '';
   }
 
   bool _isVersionNewer(String remote, String local) {

@@ -1,3 +1,5 @@
+import 'package:myapp/services/app_config_service.dart';
+
 class InternetPackageCategory {
   final String title;
   final List<InternetPackageItem> items;
@@ -18,37 +20,29 @@ class InternetPackageItem {
   });
 }
 
-const List<InternetPackageCategory> kInternetPackageCategories = [
-  InternetPackageCategory(
-    title: "1 ميجا",
-    items: [
-      InternetPackageItem(name: "10GB", price: 1575),
-      InternetPackageItem(name: "24GB", price: 3150),
-      InternetPackageItem(name: "100GB", price: 10500),
-    ],
-  ),
-  InternetPackageCategory(
-    title: "2 ميجا",
-    items: [
-      InternetPackageItem(name: "24GB", price: 2520),
-      InternetPackageItem(name: "50GB", price: 4725),
-      InternetPackageItem(name: "188GB", price: 15750),
-    ],
-  ),
-  InternetPackageCategory(
-    title: "4 ميجا",
-    items: [
-      InternetPackageItem(name: "66GB", price: 6930),
-      InternetPackageItem(name: "280GB", price: 26250),
-      InternetPackageItem(name: "480GB", price: 39900),
-    ],
-  ),
-  InternetPackageCategory(
-    title: "8 ميجا",
-    items: [
-      InternetPackageItem(name: "120GB", price: 12600),
-      InternetPackageItem(name: "420GB", price: 39375),
-      InternetPackageItem(name: "720GB", price: 59850),
-    ],
-  ),
-];
+const List<InternetPackageCategory> kInternetPackageCategories = [];
+
+List<InternetPackageCategory> getDynamicInternetPackageCategories() {
+  final raw =
+      AppConfigService.instance.getCatalogSection('internet', 'categories');
+  final out = <InternetPackageCategory>[];
+  for (final cat in raw) {
+    final rawItems = cat['offers'] ?? cat['items'];
+    final items = <InternetPackageItem>[];
+    if (rawItems is List) {
+      for (final o in rawItems) {
+        if (o is Map) {
+          items.add(InternetPackageItem(
+            name: (o['name'] ?? o['offerName'] ?? '').toString(),
+            price: int.tryParse((o['price'] ?? '0').toString()) ?? 0,
+          ));
+        }
+      }
+    }
+    out.add(InternetPackageCategory(
+      title: (cat['title'] ?? '').toString(),
+      items: items,
+    ));
+  }
+  return out;
+}

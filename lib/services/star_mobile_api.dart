@@ -1,9 +1,8 @@
 import 'dart:convert';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import 'package:myapp/utils/arabic_text.dart';
-
-const starMobileApiKey = 'star_27cwiz9sw1ehc7t38svv9am';
 
 class StarMobileApiException implements Exception {
   final String message;
@@ -170,30 +169,35 @@ class StarMobileBalance {
 }
 
 class StarMobileApiService {
-  StarMobileApiService({http.Client? client, String? apiKey})
-      : _client = client ?? http.Client(),
-        _apiKey = apiKey ?? starMobileApiKey;
+  StarMobileApiService({http.Client? client})
+      : _client = client ?? http.Client();
 
   static final instance = StarMobileApiService();
-  static final _baseUri = Uri.parse('https://star26.vercel.app');
+  static final _proxyUri = Uri.parse('https://wefaq2.vercel.app/api/star-proxy');
 
   final http.Client _client;
-  final String _apiKey;
 
   Future<Map<String, dynamic>> getAuthenticated(String path) async {
-    if (_apiKey.isEmpty) {
+    final idToken =
+        await FirebaseAuth.instance.currentUser?.getIdToken() ?? '';
+    if (idToken.isEmpty) {
       throw const StarMobileApiException(
-        'إعداد مفتاح خدمات الشبكات غير مكتمل. أعد بناء التطبيق بإعداد STAR_MOBILE_API_KEY.',
+        'يجب تسجيل الدخول للوصول إلى هذه الخدمة.',
       );
     }
 
     final response = await _client
-        .get(
-          _baseUri.resolve(path),
+        .post(
+          _proxyUri,
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': 'Bearer $_apiKey',
+            'Authorization': 'Bearer $idToken',
           },
+          body: jsonEncode({
+            'target': 'external',
+            'method': 'GET',
+            'path': path,
+          }),
         )
         .timeout(const Duration(seconds: 30));
 
@@ -238,20 +242,27 @@ class StarMobileApiService {
     String path,
     Map<String, dynamic> body,
   ) async {
-    if (_apiKey.isEmpty) {
+    final idToken =
+        await FirebaseAuth.instance.currentUser?.getIdToken() ?? '';
+    if (idToken.isEmpty) {
       throw const StarMobileApiException(
-        'إعداد مفتاح خدمات الشبكات غير مكتمل. أعد بناء التطبيق بإعداد STAR_MOBILE_API_KEY.',
+        'يجب تسجيل الدخول للوصول إلى هذه الخدمة.',
       );
     }
 
     final response = await _client
         .post(
-          _baseUri.resolve(path),
+          _proxyUri,
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': 'Bearer $_apiKey',
+            'Authorization': 'Bearer $idToken',
           },
-          body: jsonEncode(body),
+          body: jsonEncode({
+            'target': 'external',
+            'method': 'POST',
+            'path': path,
+            'body': body,
+          }),
         )
         .timeout(const Duration(seconds: 30));
 

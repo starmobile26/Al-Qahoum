@@ -12,6 +12,7 @@ class RechargePaymentSuccessSheet extends StatelessWidget {
   final String? phoneLabel;
   final bool hideCategory;
   final String? amountLabel;
+  final String successTitle;
   final VoidCallback onClose;
 
   const RechargePaymentSuccessSheet({
@@ -25,6 +26,7 @@ class RechargePaymentSuccessSheet extends StatelessWidget {
     this.phoneLabel,
     this.hideCategory = false,
     this.amountLabel,
+    this.successTitle = 'تم التسديد بنجاح',
     required this.onClose,
   });
 
@@ -34,7 +36,8 @@ class RechargePaymentSuccessSheet extends StatelessWidget {
     final hour = now.hour % 12 == 0 ? 12 : now.hour % 12;
     final minute = now.minute.toString().padLeft(2, '0');
     final period = now.hour < 12 ? 'ص' : 'م';
-    final dateStr = '${now.day}/${now.month}/${now.year} - $hour:$minute $period';
+    final dateStr =
+        '${now.day}/${now.month}/${now.year} - $hour:$minute $period';
     final numAmount = double.tryParse(amount) ?? 0.0;
 
     return Directionality(
@@ -42,7 +45,8 @@ class RechargePaymentSuccessSheet extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: SingleChildScrollView(
-          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+          padding:
+              EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
           child: Stack(
             clipBehavior: Clip.none,
             alignment: Alignment.topCenter,
@@ -54,7 +58,8 @@ class RechargePaymentSuccessSheet extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(20, 58, 20, 22),
                   decoration: const BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+                    borderRadius:
+                        BorderRadius.vertical(top: Radius.circular(32)),
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -67,13 +72,14 @@ class RechargePaymentSuccessSheet extends StatelessWidget {
                       ),
                       const SizedBox(height: 12),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 8),
                         decoration: BoxDecoration(
                           color: const Color(0xFFE7F6EE),
                           borderRadius: BorderRadius.circular(24),
                         ),
                         child: Text(
-                          'تم التسديد بنجاح',
+                          successTitle,
                           style: StarTheme.font(
                             fontSize: 14,
                             fontWeight: FontWeight.w900,
@@ -84,7 +90,8 @@ class RechargePaymentSuccessSheet extends StatelessWidget {
                       const SizedBox(height: 16),
                       Container(
                         width: double.infinity,
-                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 18, vertical: 16),
                         decoration: BoxDecoration(
                           color: accentColor,
                           borderRadius: BorderRadius.circular(20),
@@ -132,7 +139,8 @@ class RechargePaymentSuccessSheet extends StatelessWidget {
                       const SizedBox(height: 14),
                       Container(
                         width: double.infinity,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 4),
                         decoration: BoxDecoration(
                           color: const Color(0xFFF3F6FA),
                           borderRadius: BorderRadius.circular(18),
@@ -144,14 +152,17 @@ class RechargePaymentSuccessSheet extends StatelessWidget {
                             _buildRow('تاريخ العملية', dateStr),
                             const Divider(height: 1),
                             _buildRow('الخدمة', serviceName),
-                            if (!hideCategory && categoryName.trim().isNotEmpty) ...[
+                            if (!hideCategory &&
+                                categoryName.trim().isNotEmpty) ...[
                               const Divider(height: 1),
                               _buildRow('الصنف', categoryName),
                             ],
                             const Divider(height: 1),
                             _buildRow(phoneLabel ?? 'رقم الهاتف', phone),
                             const Divider(height: 1),
-                            _buildRow(amountLabel ?? 'المبلغ الاجمالي', '$amount ر.ي', emphasized: true),
+                            _buildRow(
+                                amountLabel ?? 'المبلغ الاجمالي', '$amount ر.ي',
+                                emphasized: true),
                           ],
                         ),
                       ),

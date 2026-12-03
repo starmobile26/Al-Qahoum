@@ -142,19 +142,9 @@ class _YouTabViewState extends State<YouTabView> {
                                   const EdgeInsets.symmetric(horizontal: 12),
                               child: Row(
                                 children: [
-                                  if (widget.amountController.text.isNotEmpty)
-                                    GestureDetector(
-                                      onTap: () {
-                                        setState(() {
-                                          widget.amountController.clear();
-                                        });
-                                      },
-                                      child: const Icon(
-                                        Icons.cancel,
-                                        color: Color(0xFFD32F2F),
-                                        size: 20,
-                                      ),
-                                    ),
+                                  Icon(Icons.monetization_on_outlined,
+                                      color: widget.primaryColor, size: 22),
+                                  const SizedBox(width: 8),
                                   Expanded(
                                     child: TextField(
                                       controller: widget.amountController,
@@ -180,8 +170,20 @@ class _YouTabViewState extends State<YouTabView> {
                                     ),
                                   ),
                                   const SizedBox(width: 8),
-                                  Icon(Icons.monetization_on_outlined,
-                                      color: widget.primaryColor, size: 22),
+                                  GestureDetector(
+                                    onTap: () {
+                                      if (widget.amountController.text.isNotEmpty) {
+                                        setState(() {
+                                          widget.amountController.clear();
+                                        });
+                                      }
+                                    },
+                                    child: const Icon(
+                                      Icons.cancel,
+                                      color: Color(0xFFD32F2F),
+                                      size: 20,
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
@@ -212,6 +214,9 @@ class _YouTabViewState extends State<YouTabView> {
                                   const EdgeInsets.symmetric(horizontal: 12),
                               child: Row(
                                 children: [
+                                  Icon(Icons.monetization_on_outlined,
+                                      color: widget.primaryColor, size: 22),
+                                  const SizedBox(width: 8),
                                   Expanded(
                                     child: TextField(
                                       controller: widget.taxAmountController,
@@ -233,9 +238,6 @@ class _YouTabViewState extends State<YouTabView> {
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
-                                  Icon(Icons.monetization_on_outlined,
-                                      color: widget.primaryColor, size: 22),
                                 ],
                               ),
                             ),
@@ -376,7 +378,7 @@ class _YouTabViewState extends State<YouTabView> {
             padding: const EdgeInsets.only(bottom: 24),
             child: Column(
               children: [
-                ...kYouCategories.asMap().entries.map((entry) {
+                ...getDynamicYouCategories().asMap().entries.map((entry) {
                   final catIndex = entry.key;
                   final cat = entry.value;
 
@@ -456,16 +458,26 @@ class _YouTabViewState extends State<YouTabView> {
                   SizedBox(
                     width: 34,
                     height: 34,
-                    child: Image.asset(
-                      imageAsset,
-                      fit: BoxFit.contain,
-                      cacheWidth: 80,
-                      cacheHeight: 80,
-                      errorBuilder: (_, __, ___) => const Icon(
-                        Icons.grid_view_rounded,
-                        color: Color(0xFF1D150B),
-                        size: 22,
-                      ),
+                    child: (imageAsset.startsWith('http://') ||
+                            imageAsset.startsWith('https://'))
+                        ? Image.network(
+                            imageAsset,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, __, ___) => Image.asset(
+                              'assets/images/you.png',
+                              fit: BoxFit.contain,
+                            ),
+                          )
+                        : Image.asset(
+                            imageAsset,
+                            fit: BoxFit.contain,
+                            cacheWidth: 80,
+                            cacheHeight: 80,
+                            errorBuilder: (_, __, ___) => const Icon(
+                              Icons.grid_view_rounded,
+                              color: Color(0xFF1D150B),
+                              size: 22,
+                            ),
                     ),
                   ),
                   Expanded(

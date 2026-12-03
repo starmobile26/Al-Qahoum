@@ -1,0 +1,41 @@
+{
+  "_instructions": "عدّل القيم داخل قسم (target) فقط ثم شغّل apply_rebrand.bat لتحديث تطبيق العملاء وتطبيق الإدارة ولوحة التحكم والويب هوك دفعة واحدة.",
+  "adminAppDir": "../WifaqAdmin",
+  "logoSourcePath": "",
+  "previous": {
+    "clientAppNameAr": "وفاق موبايل",
+    "clientShortNameAr": "وفاق",
+    "adminAppNameAr": "إدارة وفاق",
+    "controlPanelTitle": "وفاق للسداد",
+    "clientPackageId": "com.wefaq.app",
+    "adminPackageId": "com.wefaq.admin",
+    "clientVersion": "1.0.0+1",
+    "adminVersion": "1.0.0+1",
+    "vercelBaseUrl": "https://wefaq2.vercel.app",
+    "emailDomain": "wefaq.com",
+    "adminAuthEmail": "wefaq_admin_auth@wefaq.com",
+    "supportPhone": "781032368",
+    "notificationChannelId": "wefaq_notifications_channel",
+    "offlineSecret": "wefaq_offline_sec_2026",
+    "bankWebhookSecret": "wefaq_bank_secret_2026",
+    "firebaseProjectId": "wafaq-40a74"
+  },
+  "target": {
+    "clientAppNameAr": "وفاق موبايل",
+    "clientShortNameAr": "وفاق",
+    "adminAppNameAr": "إدارة وفاق",
+    "controlPanelTitle": "وفاق للسداد",
+    "clientPackageId": "com.wefaq.app",
+    "adminPackageId": "com.wefaq.admin",
+    "clientVersion": "1.0.0+1",
+    "adminVersion": "1.0.0+1",
+    "vercelBaseUrl": "https://wefaq2.vercel.app",
+    "emailDomain": "wefaq.com",
+    "adminAuthEmail": "wefaq_admin_auth@wefaq.com",
+    "supportPhone": "781032368",
+    "notificationChannelId": "wefaq_notifications_channel",
+    "offlineSecret": "wefaq_offline_sec_2026",
+    "bankWebhookSecret": "wefaq_bank_secret_2026",
+    "firebaseProjectId": "wafaq-40a74"
+  }
+}

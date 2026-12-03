@@ -4,9 +4,10 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:myapp/services/auth_service.dart';
 import 'package:myapp/services/biometric_service.dart';
+import 'package:myapp/services/contact_picker_service.dart';
+import 'package:myapp/services/sms_gateway_client.dart';
 import 'package:myapp/services/telecom_api_service.dart';
 import 'package:myapp/services/cabinet_local_storage_service.dart';
 import 'package:myapp/theme/star_theme.dart';
@@ -15,8 +16,9 @@ import 'package:myapp/utils/app_loading_overlay.dart';
 import 'package:myapp/utils/arabic_text.dart';
 import 'package:myapp/services/sound_service.dart';
 import 'package:myapp/screens/Settings/fouri_popup_card.dart';
-import 'package:myapp/screens/Settings/recharge_payment_confirm_sheet.dart';
 import 'package:myapp/screens/Settings/recharge_payment_success_sheet.dart';
+import 'package:myapp/screens/Settings/order_review_dialog.dart';
+import 'package:myapp/screens/Settings/yemen_mobile_confirm_dialogs.dart';
 import 'package:myapp/screens/Settings/solfa_floating_alert.dart';
 import 'package:myapp/screens/Settings/telecom_cabinet_settings_dialog.dart';
 import 'package:myapp/screens/Settings/telecom_favorites_sheet.dart';
@@ -63,8 +65,8 @@ const Map<NetworkType, NetworkConfig> _networkConfigs = {
     type: NetworkType.unknown,
     title: 'تسديد شبكات الاتصالات اليمنية',
     serviceKey: '',
-    primaryColor: Color(0xFFB20443),
-    darkColor: Color(0xFF7A002C),
+    primaryColor: Color(0xFFA91919),
+    darkColor: Color(0xFF7D1111),
     tabs: [],
   ),
   NetworkType.yemenMobile: NetworkConfig(
@@ -211,13 +213,14 @@ class _RechargeScreenState extends State<RechargeScreen> {
         return const Color(0xFFE0F7F8);
       case NetworkType.emenNet:
       case NetworkType.hatif:
-        return _selectedTabIndex == 1 ? const Color(0xFFFBDCAD) : const Color(0xFFC6CCE6);
+        return _selectedTabIndex == 1
+            ? const Color(0xFFFBDCAD)
+            : const Color(0xFFC6CCE6);
       case NetworkType.yemenMobile:
       default:
         return const Color(0xFFFFE0BA);
     }
   }
-
 
   final GlobalKey _phoneCardKey = GlobalKey();
 
@@ -229,9 +232,9 @@ class _RechargeScreenState extends State<RechargeScreen> {
   }
 
   List<TextInputFormatter> get _phoneInputFormatters => [
-    FilteringTextInputFormatter.digitsOnly,
-    LengthLimitingTextInputFormatter(_requiredPhoneLength(_currentType)),
-  ];
+        FilteringTextInputFormatter.digitsOnly,
+        LengthLimitingTextInputFormatter(_requiredPhoneLength(_currentType)),
+      ];
 
   final TextEditingController _phoneCtrl = TextEditingController();
   final TextEditingController _amountCtrl = TextEditingController();
@@ -246,10 +249,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
   bool _isInitialTabTransition = false;
   int _fouriAnimKey = 0;
   bool _hasVibratedForCompletedDigits = false;
-  Future<List<Contact>?>? _phoneContactsFuture;
   // ignore: unused_field
   String? _phoneContactName;
-  int _contactLookupId = 0;
   bool _hasShownInvalidPhoneDialog = false;
   CabinetSettings _cabinetSettings = const CabinetSettings();
   List<CabinetFavoriteItem> _localFavorites = [];
@@ -297,7 +298,6 @@ class _RechargeScreenState extends State<RechargeScreen> {
   String? _queryLandlineAmount;
   String? _queryLandlineDesc;
 
-
   @override
   void initState() {
     super.initState();
@@ -308,12 +308,15 @@ class _RechargeScreenState extends State<RechargeScreen> {
     _loadUserWalletBalance();
     _loadCabinetSettings();
     _loadLocalFavorites();
+    AppConfigService.instance.startRealtimeListener();
   }
 
   void _onPhoneFocusChanged() {
     if (_phoneFocus.hasFocus) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _contentScrollController.hasClients && _contentScrollController.offset > 0) {
+        if (mounted &&
+            _contentScrollController.hasClients &&
+            _contentScrollController.offset > 0) {
           _contentScrollController.jumpTo(0);
         }
       });
@@ -365,17 +368,15 @@ class _RechargeScreenState extends State<RechargeScreen> {
   void _onPhoneChanged() {
     final text = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
     final detected = _detectNetwork(text);
-    final targetLength = _requiredPhoneLength(detected != NetworkType.unknown ? detected : _currentType);
+    final targetLength = _requiredPhoneLength(
+        detected != NetworkType.unknown ? detected : _currentType);
 
     if (text.length == targetLength) {
-      _phoneContactName = null;
-      unawaited(_lookupPhoneContact(text));
       _phoneFocus.unfocus();
       _amountFocus.unfocus();
       FocusScope.of(context).unfocus();
       SystemChannels.textInput.invokeMethod('TextInput.hide');
     } else {
-      _contactLookupId++;
       _phoneContactName = null;
     }
 
@@ -434,7 +435,9 @@ class _RechargeScreenState extends State<RechargeScreen> {
       }
     }
 
-    if (detected == NetworkType.yemenMobile && text.length == 9 && _lastOffersPhone != text) {
+    if (detected == NetworkType.yemenMobile &&
+        text.length == 9 &&
+        _lastOffersPhone != text) {
       if (_selectedTabIndex == 1) {
         _fetchLiveOffers(text, fromPackagesTab: true);
       }
@@ -483,7 +486,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
             }
             SystemChannels.textInput.invokeMethod('TextInput.show');
           }
-          if (_contentScrollController.hasClients && _contentScrollController.offset > 0) {
+          if (_contentScrollController.hasClients &&
+              _contentScrollController.offset > 0) {
             _contentScrollController.jumpTo(0);
           }
         }
@@ -495,7 +499,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
 
   String _formatTelecomErrorMessage(String? rawError, {String? defaultMsg}) {
     if (rawError == null || rawError.trim().isEmpty) {
-      return defaultMsg ?? 'الرقم غير موجود أو حدث خطأ أثناء الاستعلام من المزود.';
+      return defaultMsg ??
+          'الرقم غير موجود أو حدث خطأ أثناء الاستعلام من المزود.';
     }
     final clean = repairMojibake(rawError.trim());
     final lower = clean.toLowerCase();
@@ -544,15 +549,36 @@ class _RechargeScreenState extends State<RechargeScreen> {
       return 'يوجد مشكلة أو انقطاع لدى مزود الخدمة حالياً، يرجى المحاولة لاحقاً.';
     }
 
+    if (lower == 'cannot' || lower.contains('cannot')) {
+      return 'تعذر الاستعلام عن هذا الرقم؛ تأكد من صحة الرقم أو أنه مسجل في شبكة يمن موبايل.';
+    }
+
     final noAt = clean.split('@').first.trim();
     if (noAt.isNotEmpty && !noAt.startsWith('{') && !noAt.startsWith('[')) {
       return noAt;
     }
 
-    return defaultMsg ?? 'تعذر الاستعلام من المزود. يرجى التأكد من الرقم والمحاولة لاحقاً.';
+    return defaultMsg ??
+        'تعذر الاستعلام من المزود. يرجى التأكد من الرقم والمحاولة لاحقاً.';
   }
 
-  Future<void> _fetchLiveOffers(String phone, {bool showDialogOnError = true, bool fromPackagesTab = false}) async {
+  bool _isInvalidYmBalance(String? bal) {
+    if (bal == null) return true;
+    final clean = bal.trim();
+    if (clean.isEmpty) return true;
+    final upper = clean.toUpperCase();
+    if (upper == 'CANNOT' ||
+        upper == 'ERROR' ||
+        upper == 'NULL' ||
+        upper == 'N/A' ||
+        upper == 'NAN') {
+      return true;
+    }
+    return double.tryParse(clean.replaceAll(RegExp(r'[^0-9.-]'), '')) == null;
+  }
+
+  Future<void> _fetchLiveOffers(String phone,
+      {bool showDialogOnError = true, bool fromPackagesTab = false}) async {
     if (_isLoadingOffers) return;
     setState(() => _isLoadingOffers = true);
     _lastOffersPhone = phone;
@@ -560,8 +586,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
       final results = await Future.wait([
         TelecomApiService.instance.queryYemenMobileOffers(phone),
         TelecomApiService.instance.queryYemenMobile(phone),
-        TelecomApiService.instance.requestSolfa(phone).catchError(
-            (_) => const TelecomResponse(resultCode: '-1', resultDesc: '', raw: {})),
+        TelecomApiService.instance.requestSolfa(phone).catchError((_) =>
+            const TelecomResponse(resultCode: '-1', resultDesc: '', raw: {})),
       ]);
       final offers = results[0] as List<TelecomOffer>;
       final qRes = results[1] as TelecomResponse;
@@ -569,7 +595,7 @@ class _RechargeScreenState extends State<RechargeScreen> {
 
       if (!mounted) return;
 
-      if (!qRes.isSuccess || qRes.balance == null || qRes.balance!.isEmpty) {
+      if (!qRes.isSuccess || _isInvalidYmBalance(qRes.balance)) {
         setState(() {
           _liveOffers = [];
           _queryYmBalance = null;
@@ -581,14 +607,17 @@ class _RechargeScreenState extends State<RechargeScreen> {
         if (showDialogOnError) {
           final errorMsg = _formatTelecomErrorMessage(
             qRes.resultDesc,
-            defaultMsg: 'الرقم غير مسجل في شبكة يمن موبايل أو حدث خطأ أثناء الاستعلام.',
+            defaultMsg:
+                'الرقم غير مسجل في شبكة يمن موبايل أو حدث خطأ أثناء الاستعلام.',
           );
           AppErrorDialog.show(context, errorMsg);
         }
         return;
       }
 
-      final solfa = (sRes.solfa != null && sRes.solfa != '0' && sRes.solfa != 'false')
+      final solfa = (sRes.solfa != null &&
+              sRes.solfa != '0' &&
+              sRes.solfa != 'false')
           ? sRes.solfa
           : (qRes.solfa != null && qRes.solfa != '0' && qRes.solfa != 'false'
               ? qRes.solfa
@@ -628,7 +657,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
         if (showDialogOnError) {
           final errorMsg = _formatTelecomErrorMessage(
             e.toString(),
-            defaultMsg: 'حدث خطأ في الاتصال بمزود الخدمة، يرجى المحاولة لاحقاً.',
+            defaultMsg:
+                'حدث خطأ في الاتصال بمزود الخدمة، يرجى المحاولة لاحقاً.',
           );
           AppErrorDialog.show(context, errorMsg);
         }
@@ -656,8 +686,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
     try {
       final results = await Future.wait([
         TelecomApiService.instance.queryYemenMobile(phone),
-        TelecomApiService.instance.requestSolfa(phone).catchError(
-            (_) => const TelecomResponse(resultCode: '-1', resultDesc: '', raw: {})),
+        TelecomApiService.instance.requestSolfa(phone).catchError((_) =>
+            const TelecomResponse(resultCode: '-1', resultDesc: '', raw: {})),
       ]);
       final res = results[0];
       final solfaRes = results[1];
@@ -682,7 +712,7 @@ class _RechargeScreenState extends State<RechargeScreen> {
       }
 
       final balance = res.balance;
-      if (balance == null || balance.isEmpty) {
+      if (_isInvalidYmBalance(balance)) {
         setState(() {
           _isQueryingYm = false;
           _hasQueriedYm = false;
@@ -726,7 +756,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
         });
         final errorMsg = _formatTelecomErrorMessage(
           e.toString(),
-          defaultMsg: 'حدث خطأ في الاتصال، يرجى التحقق من اتصالك بالإنترنت والمحاولة لاحقاً.',
+          defaultMsg:
+              'حدث خطأ في الاتصال، يرجى التحقق من اتصالك بالإنترنت والمحاولة لاحقاً.',
         );
         AppErrorDialog.show(context, errorMsg);
       }
@@ -737,68 +768,15 @@ class _RechargeScreenState extends State<RechargeScreen> {
     }
   }
 
-  Future<List<Contact>?> _loadPhoneContacts({bool requestIfMissing = false}) async {
-    try {
-      var permissionGranted =
-          await FlutterContacts.permissions.has(PermissionType.read);
-      if (!permissionGranted && requestIfMissing) {
-        final status =
-            await FlutterContacts.permissions.request(PermissionType.read);
-        permissionGranted = status == PermissionStatus.granted ||
-            status == PermissionStatus.limited;
-      }
-      if (!permissionGranted) return null;
-      return await FlutterContacts.getAll(
-        properties: {ContactProperty.name, ContactProperty.phone},
-      );
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Future<void> _lookupPhoneContact(String phone) async {
-    final lookupId = ++_contactLookupId;
-    try {
-      final hasPerm = await FlutterContacts.permissions.has(PermissionType.read);
-      if (!hasPerm) return;
-    } catch (_) {
-      return;
-    }
-    final contacts = await (_phoneContactsFuture ??= _loadPhoneContacts(requestIfMissing: false));
-    final normalizedPhone = _normalizePhoneNumber(phone);
-    String? matchedName;
-
-    for (final contact in contacts ?? const <Contact>[]) {
-      if (contact.phones.any(
-        (item) => _normalizePhoneNumber(item.number) == normalizedPhone,
-      )) {
-        final name = contact.displayName?.trim() ?? '';
-        if (name.isNotEmpty) {
-          matchedName = name;
-          break;
-        }
-      }
-    }
-
-    if (!mounted || lookupId != _contactLookupId) return;
-    setState(() => _phoneContactName = matchedName);
-  }
-
-  String _normalizePhoneNumber(String value) {
-    final digits = value.replaceAll(RegExp(r'\D'), '');
-    if (digits.startsWith('00967')) return digits.substring(5);
-    if (digits.startsWith('967')) return digits.substring(3);
-    if (digits.length == 10 && digits.startsWith('0')) {
-      return digits.substring(1);
-    }
-    return digits;
-  }
-
   void _onAmountChanged() {
     final val = double.tryParse(_amountCtrl.text.trim()) ?? 0;
     if (val > 0) {
       if (_currentType == NetworkType.yemenMobile) {
         final net = val * (1.0 - 0.174);
+        _taxAmountCtrl.text = net.toStringAsFixed(2);
+      } else if (_currentType == NetworkType.you) {
+        // نسبة صافي يو: 82.98755% (100 -> 82.99 و 1000 -> 829.88)
+        final net = val / 1.205;
         _taxAmountCtrl.text = net.toStringAsFixed(2);
       } else {
         final net = (val / 1.05).round();
@@ -831,7 +809,7 @@ class _RechargeScreenState extends State<RechargeScreen> {
     if (digits.startsWith('10')) {
       return NetworkType.yemen4G;
     }
-    if (digits.startsWith('05')) {
+    if (RegExp(r'^0[0-9]').hasMatch(digits)) {
       return NetworkType.emenNet;
     }
     return NetworkType.unknown;
@@ -839,7 +817,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
 
   NetworkConfig get _cfg => _networkConfigs[_currentType]!;
   Color get _c {
-    if (_currentType == NetworkType.emenNet || _currentType == NetworkType.hatif) {
+    if (_currentType == NetworkType.emenNet ||
+        _currentType == NetworkType.hatif) {
       if (_selectedTabIndex == 1) {
         return const Color(0xFFF18312); // الهاتف الثابت
       }
@@ -855,7 +834,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
     if (_currentType == NetworkType.adenNet) {
       return const Color(0xFF9DDDE1); // لون تبويب عدن نت المحدد
     }
-    if (_currentType == NetworkType.emenNet || _currentType == NetworkType.hatif) {
+    if (_currentType == NetworkType.emenNet ||
+        _currentType == NetworkType.hatif) {
       if (_selectedTabIndex == 1) {
         return const Color(0xFFF18312); // لون شريط الهاتف الثابت
       }
@@ -868,7 +848,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
     if (_currentType == NetworkType.adenNet) {
       return const Color(0xFF00494E);
     }
-    if (_currentType == NetworkType.emenNet || _currentType == NetworkType.hatif) {
+    if (_currentType == NetworkType.emenNet ||
+        _currentType == NetworkType.hatif) {
       return Colors.white; // ولون النص ابيض
     }
     if (_currentType == NetworkType.you) {
@@ -878,34 +859,18 @@ class _RechargeScreenState extends State<RechargeScreen> {
   }
 
   Future<void> _pickContact() async {
-    try {
-      final status =
-          await FlutterContacts.permissions.request(PermissionType.read);
-      if (status != PermissionStatus.granted &&
-          status != PermissionStatus.limited) {
-        if (!mounted) return;
-        AppErrorDialog.show(context, 'الرجاء منح إذن الوصول لجهات الاتصال');
-        return;
-      }
-      final contact = await FlutterContacts.native
-          .showPicker(properties: {ContactProperty.phone});
-      if (contact != null && contact.phones.isNotEmpty) {
-        String raw = contact.phones.first.number;
-        raw = raw.replaceAll(RegExp(r'[\s\-\(\)]'), '');
-        if (raw.startsWith('+967')) raw = raw.substring(4);
-        if (raw.startsWith('00967')) raw = raw.substring(5);
-        if (raw.startsWith('0') && raw.length > 9) raw = raw.substring(1);
-        if (!mounted) return;
-        setState(() {
-          _phoneCtrl.text = raw;
-          _phoneCtrl.selection =
-              TextSelection.fromPosition(TextPosition(offset: raw.length));
-        });
-      }
-    } catch (_) {}
+    final picked = await ContactPickerService.pickPhoneContact();
+    if (picked == null || !mounted) return;
+    setState(() {
+      _phoneCtrl.text = picked.number;
+      _phoneCtrl.selection = TextSelection.fromPosition(
+          TextPosition(offset: picked.number.length));
+      _phoneContactName = picked.name.isNotEmpty ? picked.name : null;
+    });
   }
 
-  Future<void> _onQueryPressed({String? customPhone, String? customType}) async {
+  Future<void> _onQueryPressed(
+      {String? customPhone, String? customType}) async {
     final phone = (customPhone ?? _phoneCtrl.text).trim();
     if (phone.isEmpty) {
       AppErrorDialog.show(context, 'يرجى إدخال رقم الهاتف أولاً للاستعلام.');
@@ -955,7 +920,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
       if (!res.isSuccess) {
         final errorMsg = _formatTelecomErrorMessage(
           res.resultDesc,
-          defaultMsg: 'الرقم غير موجود أو حدث خطأ أثناء الاستعلام من مزود الخدمة.',
+          defaultMsg:
+              'الرقم غير موجود أو حدث خطأ أثناء الاستعلام من مزود الخدمة.',
         );
         AppErrorDialog.show(context, errorMsg);
         return;
@@ -967,7 +933,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
         return;
       }
 
-      if (_currentType == NetworkType.emenNet || _currentType == NetworkType.hatif) {
+      if (_currentType == NetworkType.emenNet ||
+          _currentType == NetworkType.hatif) {
         final isLine = postType == 'line';
         if (isLine) {
           _parseAndSetLandlineQuery(res);
@@ -1019,7 +986,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
       '${res.raw['info'] ?? ''}',
       '${res.raw['data'] ?? ''}',
     ];
-    final rawDesc = normalizeDigits(textSources.where((s) => s.trim().isNotEmpty).join(' '));
+    final rawDesc = normalizeDigits(
+        textSources.where((s) => s.trim().isNotEmpty).join(' '));
     final rawMap = res.raw;
 
     dynamic rawBal = rawMap['avblnce'] ??
@@ -1032,7 +1000,9 @@ class _RechargeScreenState extends State<RechargeScreen> {
         rawBal.toString().trim().isNotEmpty &&
         rawBal.toString().trim() != '0') {
       final s = normalizeDigits(rawBal.toString().trim());
-      final numMatch = RegExp(r'([0-9.]+\s*(?:GB|جيجا|ميجا|MB|KB|كيلوبايت)?)', caseSensitive: false).firstMatch(s);
+      final numMatch = RegExp(r'([0-9.]+\s*(?:GB|جيجا|ميجا|MB|KB|كيلوبايت)?)',
+              caseSensitive: false)
+          .firstMatch(s);
       if (numMatch != null && !s.contains('تأريخ') && !s.contains('قيمة')) {
         balanceText = numMatch.group(1)!.trim();
       } else {
@@ -1054,8 +1024,9 @@ class _RechargeScreenState extends State<RechargeScreen> {
       if (balMatch != null && balMatch.group(1) != null) {
         balanceText = balMatch.group(1)!.trim();
       } else {
-        final numGbMatch = RegExp(r'([0-9.]+\s*(?:GB|جيجا|MB|KB))', caseSensitive: false)
-            .firstMatch(rawDesc);
+        final numGbMatch =
+            RegExp(r'([0-9.]+\s*(?:GB|جيجا|MB|KB))', caseSensitive: false)
+                .firstMatch(rawDesc);
         if (numGbMatch != null) {
           balanceText = numGbMatch.group(1)!.trim();
         } else if (res.balance != null && res.balance!.isNotEmpty) {
@@ -1087,7 +1058,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
 
     for (final k in directKeys) {
       if (rawMap[k] != null && rawMap[k].toString().trim().isNotEmpty) {
-        final clean = normalizeDigits(rawMap[k].toString()).replaceAll(RegExp(r'[^0-9.]'), '');
+        final clean = normalizeDigits(rawMap[k].toString())
+            .replaceAll(RegExp(r'[^0-9.]'), '');
         final v = double.tryParse(clean);
         if (v != null && v > 0) {
           detectedPackagePrice = v;
@@ -1139,7 +1111,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
       '${rawMap['service_name'] ?? ''}',
     ];
     final queryText = repairMojibake(
-      normalizeDigits(allTextSources.where((s) => s.trim().isNotEmpty).join(' ')),
+      normalizeDigits(
+          allTextSources.where((s) => s.trim().isNotEmpty).join(' ')),
     ).replaceAll(',', '').replaceAll('،', '');
 
     if (detectedPackagePrice == null) {
@@ -1183,11 +1156,16 @@ class _RechargeScreenState extends State<RechargeScreen> {
 
     if (detectedPackagePrice == null) {
       final tierPatterns = [
-        RegExp(r'(?:باقة|الباقة|سعة|حجم|خطة|الخطة|نوع|اشتراك|الاشتراك|profile|plan|pkg|offer)\s*(?:ال|الـ)?\s*(500|250|130|60|25|15)\b', caseSensitive: false),
+        RegExp(
+            r'(?:باقة|الباقة|سعة|حجم|خطة|الخطة|نوع|اشتراك|الاشتراك|profile|plan|pkg|offer)\s*(?:ال|الـ)?\s*(500|250|130|60|25|15)\b',
+            caseSensitive: false),
         RegExp(r'4G[_\-\s]*(500|250|130|60|25|15)\b', caseSensitive: false),
-        RegExp(r'\b(500|250|130|60|25|15)\s*(?:جيجا|جيجابايت|GB|G|gig|قيقا)\b', caseSensitive: false),
-        RegExp(r'(?:من|من أصل|إجمالي|سعة|\/)\s*(500|250|130|60|25|15)\b', caseSensitive: false),
-        RegExp(r'\b(500|250|130|60|25|15)\s*(?:جيجا|GB)?\s*(?:باقة|الباقة)', caseSensitive: false),
+        RegExp(r'\b(500|250|130|60|25|15)\s*(?:جيجا|جيجابايت|GB|G|gig|قيقا)\b',
+            caseSensitive: false),
+        RegExp(r'(?:من|من أصل|إجمالي|سعة|\/)\s*(500|250|130|60|25|15)\b',
+            caseSensitive: false),
+        RegExp(r'\b(500|250|130|60|25|15)\s*(?:جيجا|GB)?\s*(?:باقة|الباقة)',
+            caseSensitive: false),
       ];
 
       for (final pat in tierPatterns) {
@@ -1248,10 +1226,26 @@ class _RechargeScreenState extends State<RechargeScreen> {
     String? realDateStr;
 
     final possibleKeys = [
-      'expire_date', 'expiry_date', 'expiry', 'expireDate', 'expiryDate',
-      'exp_date', 'expDate', 'end_date', 'endDate', 'date', 'expire',
-      'expiration', 'expiration_date', 'validity', 'validity_date',
-      'valid_to', 'validTo', 'stop_date', 'stopDate', 'due_date',
+      'expire_date',
+      'expiry_date',
+      'expiry',
+      'expireDate',
+      'expiryDate',
+      'exp_date',
+      'expDate',
+      'end_date',
+      'endDate',
+      'date',
+      'expire',
+      'expiration',
+      'expiration_date',
+      'validity',
+      'validity_date',
+      'valid_to',
+      'validTo',
+      'stop_date',
+      'stopDate',
+      'due_date',
     ];
 
     for (final k in possibleKeys) {
@@ -1301,7 +1295,9 @@ class _RechargeScreenState extends State<RechargeScreen> {
 
     if (realDateStr != null && realDateStr.isNotEmpty) {
       final formatted = _formatYemen4GDate(realDateStr);
-      if (formatted.isNotEmpty && !formatted.contains('..') && !formatted.contains('--')) {
+      if (formatted.isNotEmpty &&
+          !formatted.contains('..') &&
+          !formatted.contains('--')) {
         expiryText = formatted;
       } else {
         expiryText = realDateStr;
@@ -1336,8 +1332,6 @@ class _RechargeScreenState extends State<RechargeScreen> {
     }
   }
 
-  
-
   void _parseAndSetInternetQuery(TelecomResponse res) {
     String balanceText = '--';
     String priceText = '--';
@@ -1362,11 +1356,14 @@ class _RechargeScreenState extends State<RechargeScreen> {
       '${res.raw['remain'] ?? ''}',
       '${res.raw['details'] ?? ''}',
     ];
-    final combinedText = normalizeDigits(textSources.where((s) => s.trim().isNotEmpty).join(' '));
+    final combinedText = normalizeDigits(
+        textSources.where((s) => s.trim().isNotEmpty).join(' '));
     final rawMap = res.raw;
 
     dynamic rawBal = rawMap['balance'] ?? rawMap['remain'] ?? res.balance;
-    if (rawBal != null && rawBal.toString().trim().isNotEmpty && rawBal.toString().trim() != '0') {
+    if (rawBal != null &&
+        rawBal.toString().trim().isNotEmpty &&
+        rawBal.toString().trim() != '0') {
       final s = normalizeDigits(rawBal.toString().trim());
       final numMatch = RegExp(r'([0-9.]+)').firstMatch(s);
       balanceText = numMatch != null ? 'GB ${numMatch.group(1)}' : s;
@@ -1380,9 +1377,12 @@ class _RechargeScreenState extends State<RechargeScreen> {
         final numMatch = RegExp(r'([0-9.]+)').firstMatch(b);
         balanceText = numMatch != null ? 'GB ${numMatch.group(1)}' : b;
       } else {
-        final gbMatch = RegExp(r'([0-9.]+\s*GB|GB\s*[0-9.]+)', caseSensitive: false).firstMatch(combinedText);
+        final gbMatch =
+            RegExp(r'([0-9.]+\s*GB|GB\s*[0-9.]+)', caseSensitive: false)
+                .firstMatch(combinedText);
         if (gbMatch != null) {
-          final clean = gbMatch.group(1)!.replaceAll(RegExp(r'[^0-9.]'), '').trim();
+          final clean =
+              gbMatch.group(1)!.replaceAll(RegExp(r'[^0-9.]'), '').trim();
           balanceText = 'GB $clean';
         }
       }
@@ -1391,13 +1391,21 @@ class _RechargeScreenState extends State<RechargeScreen> {
     double? detectedPrice;
 
     final explicitPriceKeys = [
-      'package_price', 'packagePrice', 'plan_price', 'pkg_price',
-      'sub_amount', 'package_amount', 'subscription_price', 'monthly_fee',
-      'price', 'amount',
+      'package_price',
+      'packagePrice',
+      'plan_price',
+      'pkg_price',
+      'sub_amount',
+      'package_amount',
+      'subscription_price',
+      'monthly_fee',
+      'price',
+      'amount',
     ];
     for (final k in explicitPriceKeys) {
       if (rawMap[k] != null) {
-        final clean = normalizeDigits(rawMap[k].toString()).replaceAll(RegExp(r'[^0-9.]'), '');
+        final clean = normalizeDigits(rawMap[k].toString())
+            .replaceAll(RegExp(r'[^0-9.]'), '');
         final val = double.tryParse(clean);
         if (val != null && val > 0) {
           detectedPrice = val;
@@ -1408,9 +1416,11 @@ class _RechargeScreenState extends State<RechargeScreen> {
 
     if (detectedPrice == null || detectedPrice <= 0) {
       final patterns = [
-        RegExp(r'(?:قيمة|سعر|مبلغ|تكلفة)\s*(?:الباقة|الاشتراك|التجديد|الخدمة)[:\s=]*([0-9]+)'),
+        RegExp(
+            r'(?:قيمة|سعر|مبلغ|تكلفة)\s*(?:الباقة|الاشتراك|التجديد|الخدمة)[:\s=]*([0-9]+)'),
         RegExp(r'(?:الباقة|الاشتراك|التجديد)[:\s=]*([0-9]+)\s*(?:ر\.?ي|ريال)'),
-        RegExp(r'([0-9]+)\s*(?:ر\.?ي|ريال)\s*(?:قيمة|سعر)?\s*(?:الباقة|التجديد|الاشتراك)'),
+        RegExp(
+            r'([0-9]+)\s*(?:ر\.?ي|ريال)\s*(?:قيمة|سعر)?\s*(?:الباقة|التجديد|الاشتراك)'),
       ];
       for (final pat in patterns) {
         final m = pat.firstMatch(combinedText);
@@ -1425,7 +1435,18 @@ class _RechargeScreenState extends State<RechargeScreen> {
     }
 
     const knownAdslPrices = [
-      59850, 39900, 39375, 26250, 15750, 12600, 10500, 6930, 4725, 3150, 2520, 1575
+      59850,
+      39900,
+      39375,
+      26250,
+      15750,
+      12600,
+      10500,
+      6930,
+      4725,
+      3150,
+      2520,
+      1575
     ];
     if (detectedPrice == null || detectedPrice <= 0) {
       for (final p in knownAdslPrices) {
@@ -1438,27 +1459,38 @@ class _RechargeScreenState extends State<RechargeScreen> {
     }
 
     if (detectedPrice == null || detectedPrice <= 0) {
-      if (RegExp(r'(?:720\s*GB|720\s*جيجا)', caseSensitive: false).hasMatch(combinedText)) {
+      if (RegExp(r'(?:720\s*GB|720\s*جيجا)', caseSensitive: false)
+          .hasMatch(combinedText)) {
         detectedPrice = 59850;
-      } else if (RegExp(r'(?:480\s*GB|480\s*جيجا)', caseSensitive: false).hasMatch(combinedText)) {
+      } else if (RegExp(r'(?:480\s*GB|480\s*جيجا)', caseSensitive: false)
+          .hasMatch(combinedText)) {
         detectedPrice = 39900;
-      } else if (RegExp(r'(?:420\s*GB|420\s*جيجا)', caseSensitive: false).hasMatch(combinedText)) {
+      } else if (RegExp(r'(?:420\s*GB|420\s*جيجا)', caseSensitive: false)
+          .hasMatch(combinedText)) {
         detectedPrice = 39375;
-      } else if (RegExp(r'(?:280\s*GB|280\s*جيجا)', caseSensitive: false).hasMatch(combinedText)) {
+      } else if (RegExp(r'(?:280\s*GB|280\s*جيجا)', caseSensitive: false)
+          .hasMatch(combinedText)) {
         detectedPrice = 26250;
-      } else if (RegExp(r'(?:188\s*GB|188\s*جيجا)', caseSensitive: false).hasMatch(combinedText)) {
+      } else if (RegExp(r'(?:188\s*GB|188\s*جيجا)', caseSensitive: false)
+          .hasMatch(combinedText)) {
         detectedPrice = 15750;
-      } else if (RegExp(r'(?:120\s*GB|120\s*جيجا)', caseSensitive: false).hasMatch(combinedText)) {
+      } else if (RegExp(r'(?:120\s*GB|120\s*جيجا)', caseSensitive: false)
+          .hasMatch(combinedText)) {
         detectedPrice = 12600;
-      } else if (RegExp(r'(?:100\s*GB|100\s*جيجا)', caseSensitive: false).hasMatch(combinedText)) {
+      } else if (RegExp(r'(?:100\s*GB|100\s*جيجا)', caseSensitive: false)
+          .hasMatch(combinedText)) {
         detectedPrice = 10500;
-      } else if (RegExp(r'(?:66\s*GB|66\s*جيجا)', caseSensitive: false).hasMatch(combinedText)) {
+      } else if (RegExp(r'(?:66\s*GB|66\s*جيجا)', caseSensitive: false)
+          .hasMatch(combinedText)) {
         detectedPrice = 6930;
-      } else if (RegExp(r'(?:50\s*GB|50\s*جيجا)', caseSensitive: false).hasMatch(combinedText)) {
+      } else if (RegExp(r'(?:50\s*GB|50\s*جيجا)', caseSensitive: false)
+          .hasMatch(combinedText)) {
         detectedPrice = 4725;
-      } else if (RegExp(r'(?:24\s*GB|24\s*جيجا)', caseSensitive: false).hasMatch(combinedText)) {
+      } else if (RegExp(r'(?:24\s*GB|24\s*جيجا)', caseSensitive: false)
+          .hasMatch(combinedText)) {
         detectedPrice = combinedText.contains('2') ? 2520 : 3150;
-      } else if (RegExp(r'(?:10\s*GB|10\s*جيجا)', caseSensitive: false).hasMatch(combinedText)) {
+      } else if (RegExp(r'(?:10\s*GB|10\s*جيجا)', caseSensitive: false)
+          .hasMatch(combinedText)) {
         detectedPrice = 1575;
       }
     }
@@ -1471,9 +1503,20 @@ class _RechargeScreenState extends State<RechargeScreen> {
 
     String? realDateStr;
     final possibleKeys = [
-      'expire_date', 'expiry_date', 'expiry', 'expireDate', 'expiryDate',
-      'exp_date', 'expDate', 'end_date', 'endDate', 'date', 'expire',
-      'validity', 'valid_to', 'stop_date',
+      'expire_date',
+      'expiry_date',
+      'expiry',
+      'expireDate',
+      'expiryDate',
+      'exp_date',
+      'expDate',
+      'end_date',
+      'endDate',
+      'date',
+      'expire',
+      'validity',
+      'valid_to',
+      'stop_date',
     ];
     for (final k in possibleKeys) {
       if (rawMap[k] != null && rawMap[k].toString().trim().isNotEmpty) {
@@ -1492,7 +1535,9 @@ class _RechargeScreenState extends State<RechargeScreen> {
       if (labeledMatch != null && labeledMatch.group(1) != null) {
         realDateStr = labeledMatch.group(1)!.trim();
       } else {
-        final dateMatch = RegExp(r'(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})').firstMatch(combinedText);
+        final dateMatch = RegExp(
+                r'(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})')
+            .firstMatch(combinedText);
         if (dateMatch != null && dateMatch.group(1) != null) {
           realDateStr = dateMatch.group(1)!.trim();
         }
@@ -1510,8 +1555,6 @@ class _RechargeScreenState extends State<RechargeScreen> {
       _queryInternetExpiry = expiryText;
     });
   }
-
-  
 
   void _parseAndSetLandlineQuery(TelecomResponse res) {
     String normalizeDigits(String input) {
@@ -1544,7 +1587,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
 
     for (final k in explicitCurrentBillKeys) {
       if (rawMap[k] != null) {
-        final clean = normalizeDigits(rawMap[k].toString()).replaceAll(RegExp(r'[^0-9.]'), '');
+        final clean = normalizeDigits(rawMap[k].toString())
+            .replaceAll(RegExp(r'[^0-9.]'), '');
         final v = double.tryParse(clean);
         if (v != null && v > 0) {
           currentBillVal = v;
@@ -1559,7 +1603,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
           final subMap = rawMap[subKey] as Map;
           for (final k in explicitCurrentBillKeys) {
             if (subMap[k] != null) {
-              final clean = normalizeDigits(subMap[k].toString()).replaceAll(RegExp(r'[^0-9.]'), '');
+              final clean = normalizeDigits(subMap[k].toString())
+                  .replaceAll(RegExp(r'[^0-9.]'), '');
               final v = double.tryParse(clean);
               if (v != null && v > 0) {
                 currentBillVal = v;
@@ -1585,7 +1630,9 @@ class _RechargeScreenState extends State<RechargeScreen> {
       }
     }
 
-    final descText = res.resultDesc.isNotEmpty ? repairMojibake(res.resultDesc) : 'تم الاستعلام بنجاح';
+    final descText = res.resultDesc.isNotEmpty
+        ? repairMojibake(res.resultDesc)
+        : 'تم الاستعلام بنجاح';
 
     setState(() {
       _hasQueriedLandline = true;
@@ -1599,8 +1646,6 @@ class _RechargeScreenState extends State<RechargeScreen> {
       _queryLandlineDesc = descText;
     });
   }
-
-  
 
   void _showQueryResultModal(TelecomResponse res, String phone) {
     showModalBottomSheet<void>(
@@ -1638,7 +1683,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
                       color: _c.withValues(alpha: 0.12),
                       shape: BoxShape.circle,
                     ),
-                    child: Icon(Icons.info_outline_rounded, color: _c, size: 28),
+                    child:
+                        Icon(Icons.info_outline_rounded, color: _c, size: 28),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -1740,7 +1786,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.info_rounded, color: Colors.amber[900], size: 20),
+                      Icon(Icons.info_rounded,
+                          color: Colors.amber[900], size: 20),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -1791,7 +1838,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
     );
   }
 
-  Widget _buildInfoRow(String label, String value, IconData icon, {Color? valueColor}) {
+  Widget _buildInfoRow(String label, String value, IconData icon,
+      {Color? valueColor}) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
@@ -1897,7 +1945,22 @@ class _RechargeScreenState extends State<RechargeScreen> {
     AppLoadingOverlay.hide();
     if (!mounted) return;
 
-    final isYmDirectCredit = (_currentType == NetworkType.yemenMobile || serviceName.contains('يمن موبايل')) &&
+    final controlKey = switch (_currentType) {
+      NetworkType.yemenMobile => 'yemen_mobile',
+      NetworkType.you => 'you',
+      NetworkType.sabafon => 'sabafon',
+      NetworkType.wai => 'wy',
+      NetworkType.yemen4G => 'yemen_4g',
+      NetworkType.adenNet => 'aden_net',
+      NetworkType.emenNet || NetworkType.hatif => 'internet_and_telephone',
+      _ => 'yemen_mobile',
+    };
+    if (!AppConfigService.instance.ensureServiceAvailable(context, controlKey)) {
+      return;
+    }
+
+    final isYmDirectCredit = (_currentType == NetworkType.yemenMobile ||
+            serviceName.contains('يمن موبايل')) &&
         !isPackage &&
         offerid == null &&
         packageid == null;
@@ -1909,20 +1972,25 @@ class _RechargeScreenState extends State<RechargeScreen> {
       return;
     }
 
-    final isYm = _currentType == NetworkType.yemenMobile || serviceName.contains('يمن موبايل');
+    final isYm = _currentType == NetworkType.yemenMobile ||
+        serviceName.contains('يمن موبايل');
+    // في سداد الرصيد المباشر ليمن موبايل لا يتم إضافة السلفة؛ تُضاف السلفة فقط عند تفعيل باقة
     final hasSulfa = isYm &&
+        isPackage &&
         _queryYmSolfa != null &&
         _queryYmSolfa != '0' &&
         _queryYmSolfa != 'false';
     final solfaNum = hasSulfa
-        ? (double.tryParse(_queryYmSolfa!.replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0.0)
+        ? (double.tryParse(_queryYmSolfa!.replaceAll(RegExp(r'[^0-9.]'), '')) ??
+            0.0)
         : 0.0;
 
     final cleanPhoneDigits = phone.replaceAll(RegExp(r'\D'), '');
     final bool useNorthGate = _currentType == NetworkType.yemenMobile &&
         _isNorthGate &&
         cleanPhoneDigits.length == 9 &&
-        (cleanPhoneDigits.startsWith('77') || cleanPhoneDigits.startsWith('78')) &&
+        (cleanPhoneDigits.startsWith('77') ||
+            cleanPhoneDigits.startsWith('78')) &&
         cleanPhoneDigits == _northGatePhone;
     final effectiveServiceName =
         useNorthGate ? 'يمن موبايل (بوابة الشمال)' : serviceName;
@@ -1934,44 +2002,102 @@ class _RechargeScreenState extends State<RechargeScreen> {
       categoryName: categoryName,
       useNorthGate: useNorthGate,
     );
-    final rate = AppConfigService.instance.getRateForService(serviceKey: serviceKey);
+    final rate =
+        AppConfigService.instance.getRateForService(serviceKey: serviceKey);
     final rateDisplay = AppConfigService.instance.formatRateDisplay(rate);
     final calculatedBase = AppConfigService.instance.calculateFinalAmount(
       baseAmount: amount,
       serviceKey: serviceKey,
     );
-    final totalPaymentAmount = calculatedBase + solfaNum;
 
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      barrierColor: const Color(0x66000000),
-      builder: (sheetContext) => RechargePaymentConfirmSheet(
-        accentColor: const Color(0xFFB20443),
-        amount: amount == amount.roundToDouble()
-            ? amount.toStringAsFixed(0)
-            : amount.toStringAsFixed(2),
-        rateDisplay: rateDisplay,
-        finalCalculatedAmount: calculatedBase,
-        solfaAmount: solfaNum > 0 ? solfaNum : null,
+    // إذا كانت بوابة الشمال، السلفة تضرب بنفس النسبة كما طلب المستخدم تماماً
+    final effectiveSolfaNum =
+        useNorthGate && rate > 0 ? (solfaNum * rate) : solfaNum;
+
+    final amountStr = amount == amount.roundToDouble()
+        ? amount.toStringAsFixed(0)
+        : amount.toStringAsFixed(2);
+
+    void unfocusInputs() {
+      if (!mounted) return;
+      FocusScope.of(context).unfocus();
+      _phoneFocus.unfocus();
+      _amountFocus.unfocus();
+      SystemChannels.textInput.invokeMethod('TextInput.hide');
+    }
+
+    Future<void> openOrderReviewDialog(double finalSolfa) async {
+      final totalPaymentAmount = calculatedBase + finalSolfa;
+      final isSmsSupported = _currentType != NetworkType.you &&
+          _currentType != NetworkType.sabafon &&
+          _currentType != NetworkType.wai &&
+          _currentType != NetworkType.adenNet &&
+          _currentType != NetworkType.unknown;
+
+      String buildOfflineCode() {
+        final serviceKey = switch (_currentType) {
+          NetworkType.yemenMobile => 'YM',
+          NetworkType.yemen4G => '4G',
+          NetworkType.emenNet || NetworkType.hatif => 'NET',
+          _ => '',
+        };
+        if (serviceKey.isEmpty) return '';
+
+        final isPkg = isPackage ||
+            offerid != null ||
+            packageid != null ||
+            categoryName.contains('باقة') ||
+            (_currentType == NetworkType.yemen4G && _selectedTabIndex == 0);
+        final isNorth = useNorthGate || effectiveServiceName.contains('الشمال');
+        final isFawry = israsid == '1' || categoryName.contains('فوري');
+        final resolvedOfferId =
+            (packageid != null && packageid.isNotEmpty)
+                ? packageid
+                : (offerid ?? '');
+
+        // توليد التوكن البنكي المشفر المتغير لحظياً
+        return OfflineSmsLauncher.generateSecureToken(
+          phone: phone,
+          amount: amount,
+          service: serviceKey,
+          isPackage: isPkg,
+          isNorth: isNorth,
+          isFawry: isFawry,
+          offerId: resolvedOfferId,
+        );
+      }
+
+      await OrderReviewDialog.show(
+        context,
         serviceName: effectiveServiceName,
         categoryName: categoryName,
-        phone: phone,
-        onCancel: () {
-          FocusScope.of(context).unfocus();
-          _phoneFocus.unfocus();
-          _amountFocus.unfocus();
-          SystemChannels.textInput.invokeMethod('TextInput.hide');
-          Navigator.of(sheetContext).pop();
-        },
+        targetValue: phone,
+        targetHeader: 'رقم الهاتف',
+        amount: amountStr,
+        rateDisplay: rateDisplay,
+        totalCost: totalPaymentAmount,
+        solfaAmount: finalSolfa > 0 ? finalSolfa : null,
+        showLastTransaction: _cabinetSettings.lastTransaction,
+        showPriceAlert: true,
+        accentColor: _cfg.primaryColor,
+        title: 'تأكيد طلب $effectiveServiceName',
+        serviceHeader: 'الخدمة',
+        categoryHeader: 'الصنف',
+        amountHeader: 'المبلغ',
+        rateHeader: 'النسبة',
+        costHeader: 'التكلفة',
+        smsEnabled: isSmsSupported,
+        onSms: isSmsSupported
+            ? () {
+                final code = buildOfflineCode();
+                if (code.isNotEmpty) {
+                  OfflineSmsLauncher.open(code);
+                }
+              }
+            : null,
+        onClose: unfocusInputs,
         onConfirm: () async {
-          FocusScope.of(context).unfocus();
-          _phoneFocus.unfocus();
-          _amountFocus.unfocus();
-          SystemChannels.textInput.invokeMethod('TextInput.hide');
-          Navigator.of(sheetContext).pop();
+          unfocusInputs();
           await _executeYemenMobilePayment(
             serviceName: effectiveServiceName,
             categoryName: categoryName,
@@ -1985,19 +2111,55 @@ class _RechargeScreenState extends State<RechargeScreen> {
             numParam: numParam,
             lineType: lineType,
             isPackage: isPackage,
-            solfa: (hasSulfa && solfaNum > 0) ? 'Y' : 'N',
-            solfaAmount: solfaNum > 0 ? solfaNum : null,
+            solfa: finalSolfa > 0 ? 'Y' : 'N',
+            solfaAmount: finalSolfa > 0 ? finalSolfa : null,
           );
         },
-      ),
-    ).then((_) {
+      );
+      final latestSettings = await CabinetLocalStorageService.getSettings();
       if (mounted) {
-        FocusScope.of(context).unfocus();
-        _phoneFocus.unfocus();
-        _amountFocus.unfocus();
-        SystemChannels.textInput.invokeMethod('TextInput.hide');
+        setState(() => _cabinetSettings = latestSettings);
       }
-    });
+      unfocusInputs();
+    }
+
+    if (isYm && isPackage) {
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: Colors.transparent,
+        barrierColor: const Color(0x66000000),
+        builder: (sheetContext) => YemenMobilePackageActionSheet(
+          packageName: categoryName,
+          packagePrice: amount,
+          currentPhoneBalance: _queryYmBalance,
+          solfaAmount: effectiveSolfaNum > 0 ? effectiveSolfaNum : null,
+          onCancel: () {
+            unfocusInputs();
+            Navigator.of(sheetContext).pop();
+          },
+          onActivateFromBalance: () {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  'سيتم ربط ميزة التفعيل من الرصيد قريباً.',
+                  style: StarTheme.font(),
+                  textAlign: TextAlign.center,
+                ),
+                backgroundColor: const Color(0xFF0284C7),
+              ),
+            );
+          },
+          onPayAndActivate: (includeSolfa) {
+            Navigator.of(sheetContext).pop();
+            openOrderReviewDialog(includeSolfa ? effectiveSolfaNum : 0.0);
+          },
+        ),
+      ).then((_) => unfocusInputs());
+    } else {
+      await openOrderReviewDialog(effectiveSolfaNum);
+    }
   }
 
   Future<void> _executeYemenMobilePayment({
@@ -2053,21 +2215,26 @@ class _RechargeScreenState extends State<RechargeScreen> {
         ? 'تسديد يمن موبايل (بوابة الشمال)'
         : switch (_cfg.type) {
             NetworkType.yemenMobile => 'تسديد يمن موبايل',
-      NetworkType.you => 'تسديد يو',
-      NetworkType.sabafon => 'تسديد سبافون',
-      NetworkType.wai => 'تسديد واي',
-      NetworkType.yemen4G => 'تسديد يمن فورجي',
-      NetworkType.adenNet => 'تسديد عدن نت',
-      NetworkType.hatif => 'تسديد الهاتف الثابت',
-      NetworkType.emenNet => ((lineType == 'line' || _selectedTabIndex == 1) ? 'تسديد الهاتف الثابت' : 'تسديد الانترنت الأرضي'),
-      _ => 'تسديد ${_cfg.title}',
-    };
+            NetworkType.you => 'تسديد يو',
+            NetworkType.sabafon => 'تسديد سبافون',
+            NetworkType.wai => 'تسديد واي',
+            NetworkType.yemen4G => 'تسديد يمن فورجي',
+            NetworkType.adenNet => 'تسديد عدن نت',
+            NetworkType.hatif => 'تسديد الهاتف الثابت',
+            NetworkType.emenNet =>
+              ((lineType == 'line' || _selectedTabIndex == 1)
+                  ? 'تسديد الهاتف الثابت'
+                  : 'تسديد الانترنت الأرضي'),
+            _ => 'تسديد ${_cfg.title}',
+          };
 
     final effectiveIsPackage = isPackage ||
         offerid != null ||
         packageid != null ||
         (targetService == 'sabaoffer') ||
-        (targetService != 'sabaphone' && targetService != 'sbay' && numParam != null) ||
+        (targetService != 'sabaphone' &&
+            targetService != 'sbay' &&
+            numParam != null) ||
         (_currentType == NetworkType.yemen4G &&
             (_selectedTabIndex == 0 || categoryName.contains('باقة')));
     final itemCategory = effectiveIsPackage ? categoryName : 'رصيد';
@@ -2099,14 +2266,17 @@ class _RechargeScreenState extends State<RechargeScreen> {
           'operationType': opName,
           'itemType': itemCategory,
           'category': categoryName,
-          'network': targetService == 'yemen_north' ? 'يمن موبايل (بوابة الشمال)' : _cfg.title,
+          'network': targetService == 'yemen_north'
+              ? 'يمن موبايل (بوابة الشمال)'
+              : _cfg.title,
           'service': targetService,
           'transid': transid,
           'status': 'pending',
           'readiness': 'قيد الانتظار',
           'preparationDate': null,
           'notes': '$opName - $itemCategory - $phone',
-          if (solfaAmount != null && solfaAmount > 0) 'solfaAmount': solfaAmount,
+          if (solfaAmount != null && solfaAmount > 0)
+            'solfaAmount': solfaAmount,
           if (solfa != null) 'solfa': solfa,
         },
       );
@@ -2134,7 +2304,10 @@ class _RechargeScreenState extends State<RechargeScreen> {
             amount: originalAmount,
             israsid: israsid,
             numParam: numParam,
-            type: lineType ?? (targetService == 'post' ? (_selectedTabIndex == 1 ? 'line' : 'adsl') : null),
+            type: lineType ??
+                (targetService == 'post'
+                    ? (_selectedTabIndex == 1 ? 'line' : 'adsl')
+                    : null),
             transid: transid,
           );
         }
@@ -2186,7 +2359,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
       } else {
         final rawFailMsg = telecomRes.resultDesc.isNotEmpty
             ? telecomRes.resultDesc
-            : (telecomRes.raw['message']?.toString() ?? 'فشلت العملية لدى المزود.');
+            : (telecomRes.raw['message']?.toString() ??
+                'فشلت العملية لدى المزود.');
 
         await AuthService.instance.refundFailedTransaction(
           transId: transid,
@@ -2249,7 +2423,7 @@ class _RechargeScreenState extends State<RechargeScreen> {
       backgroundColor: Colors.transparent,
       barrierColor: const Color(0x99000000),
       builder: (sheetContext) => RechargePaymentSuccessSheet(
-        accentColor: const Color(0xFFB20443), // موحد لكل شركات الاتصالات نفس لون يمن موبايل
+        accentColor: const Color(0xFFA91919),
         transId: transId,
         serviceName: serviceName,
         categoryName: categoryName,
@@ -2320,84 +2494,86 @@ class _RechargeScreenState extends State<RechargeScreen> {
     );
   }
 
-
-
-
   @override
   Widget build(BuildContext context) {
     final bool showNetworkDetails = _currentType != NetworkType.unknown;
 
-    return PopScope(
-      canPop: !_isPaymentProcessing,
-      child: AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle(
-        statusBarColor: _c,
-        statusBarIconBrightness: Brightness.light,
-        statusBarBrightness: Brightness.dark,
-        systemNavigationBarColor: Colors.white,
-        systemNavigationBarIconBrightness: Brightness.dark,
-      ),
-      child: Directionality(
-        textDirection: TextDirection.rtl,
-        child: Scaffold(
-          backgroundColor: StarTheme.scaffoldLightBg,
-          body: Container(
-            width: double.infinity,
-            height: double.infinity,
-            decoration: const BoxDecoration(
-              gradient: StarTheme.dashboardBgGradient,
-            ),
-            child: Column(
-              children: [
-                _buildModernHeader(),
-                Expanded(
-                  child: showNetworkDetails
-                      ? Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 16),
-                              child: Transform.translate(
-                                offset: const Offset(0, -18),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                      _buildInitialPhoneInputCard(true),
-                                    const SizedBox(height: 6),
-                                    _buildNetworkTabsBar(),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            Expanded(
-                              child: Transform.translate(
-                                offset: const Offset(0, -8),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                                  child: _buildTabBody(),
-                                ),
-                              ),
-                            ),
-                          ],
-                        )
-                      : SingleChildScrollView(
-                          controller: _contentScrollController,
-                          clipBehavior: Clip.none,
-                          keyboardDismissBehavior:
-                              ScrollViewKeyboardDismissBehavior.manual,
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-                          physics: const BouncingScrollPhysics(),
-                          child: Column(
+    return AppLoadingOverlay.wrapPopScope(
+      extraBlocked: () => _isPaymentProcessing,
+      child: ValueListenableBuilder<int>(
+        valueListenable: AppConfigService.catalogNotifier,
+        builder: (context, _, __) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle(
+          statusBarColor: _c,
+          statusBarIconBrightness: Brightness.light,
+          statusBarBrightness: Brightness.dark,
+          systemNavigationBarColor: Colors.white,
+          systemNavigationBarIconBrightness: Brightness.dark,
+        ),
+        child: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Scaffold(
+            backgroundColor: StarTheme.scaffoldLightBg,
+            body: Container(
+              width: double.infinity,
+              height: double.infinity,
+              decoration: const BoxDecoration(
+                gradient: StarTheme.dashboardBgGradient,
+              ),
+              child: Column(
+                children: [
+                  _buildModernHeader(),
+                  Expanded(
+                    child: showNetworkDetails
+                        ? Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              _buildNetworksBanner(),
-                              const SizedBox(height: 155),
-                              _buildInitialPhoneInputCard(false),
+                              Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 16),
+                                child: Transform.translate(
+                                  offset: const Offset(0, -18),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      _buildInitialPhoneInputCard(true),
+                                      const SizedBox(height: 6),
+                                      _buildNetworkTabsBar(),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: Transform.translate(
+                                  offset: const Offset(0, -8),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 16),
+                                    child: _buildTabBody(),
+                                  ),
+                                ),
+                              ),
                             ],
+                          )
+                        : SingleChildScrollView(
+                            controller: _contentScrollController,
+                            clipBehavior: Clip.none,
+                            keyboardDismissBehavior:
+                                ScrollViewKeyboardDismissBehavior.manual,
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+                            physics: const BouncingScrollPhysics(),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _buildNetworksBanner(),
+                                const SizedBox(height: 155),
+                                _buildInitialPhoneInputCard(false),
+                              ],
+                            ),
                           ),
-                        ),
-                ),
-              ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -2461,7 +2637,6 @@ class _RechargeScreenState extends State<RechargeScreen> {
               ],
             ),
           ),
-
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -2492,7 +2667,6 @@ class _RechargeScreenState extends State<RechargeScreen> {
               ],
             ],
           ),
-
           InkWell(
             onTap: _loadUserWalletBalance,
             borderRadius: BorderRadius.circular(20),
@@ -2608,7 +2782,7 @@ class _RechargeScreenState extends State<RechargeScreen> {
       assetPath = 'assets/images/aden.png'; // عدن نت
     } else if (digits.startsWith('10')) {
       assetPath = 'assets/images/g4.png'; // يمن فورجي
-    } else if (digits.startsWith('05') ||
+    } else if (RegExp(r'^0[0-9]').hasMatch(digits) ||
         _currentType == NetworkType.emenNet ||
         _currentType == NetworkType.hatif) {
       if (_selectedTabIndex == 1) {
@@ -2667,7 +2841,6 @@ class _RechargeScreenState extends State<RechargeScreen> {
                   ),
                 ),
               ),
-
             Container(
               decoration: BoxDecoration(
                 color: Colors.white,
@@ -2704,7 +2877,6 @@ class _RechargeScreenState extends State<RechargeScreen> {
                           ),
                         ),
                       ),
-
                       Expanded(
                         child: Container(
                           height: 44,
@@ -2712,25 +2884,24 @@ class _RechargeScreenState extends State<RechargeScreen> {
                             color: const Color(0xFFF3F4F6),
                             borderRadius: BorderRadius.circular(6),
                             border: const Border(
-                              bottom: BorderSide(color: Color(0xFFCBD5E1), width: 1.5),
+                              bottom: BorderSide(
+                                  color: Color(0xFFCBD5E1), width: 1.5),
                             ),
                           ),
                           child: Row(
                             textDirection: TextDirection.rtl,
                             children: [
                               Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 10),
                                 child: _buildPhonePrefixIcon(),
                               ),
-
                               Container(
                                 width: 1.2,
                                 height: 26,
                                 color: const Color(0xFF94A3B8),
                               ),
-
                               const SizedBox(width: 8),
-
                               Expanded(
                                 child: TextField(
                                   key: const ValueKey('recharge-phone-field'),
@@ -2749,14 +2920,19 @@ class _RechargeScreenState extends State<RechargeScreen> {
                                   onEditingComplete: () {
                                     _phoneFocus.unfocus();
                                     FocusScope.of(context).unfocus();
-                                    SystemChannels.textInput.invokeMethod('TextInput.hide');
+                                    SystemChannels.textInput
+                                        .invokeMethod('TextInput.hide');
                                   },
                                   onSubmitted: (_) {
                                     _phoneFocus.unfocus();
                                     FocusScope.of(context).unfocus();
-                                    SystemChannels.textInput.invokeMethod('TextInput.hide');
-                                    final clean = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
-                                    if (clean.isNotEmpty && _detectNetwork(clean) == NetworkType.unknown) {
+                                    SystemChannels.textInput
+                                        .invokeMethod('TextInput.hide');
+                                    final clean = _phoneCtrl.text
+                                        .replaceAll(RegExp(r'\D'), '');
+                                    if (clean.isNotEmpty &&
+                                        _detectNetwork(clean) ==
+                                            NetworkType.unknown) {
                                       AppErrorDialog.show(
                                         context,
                                         'الرقم غير صحيح ! هذا الرقم لا يتبع أي شركة من شركات الاتصالات اليمنية',
@@ -2772,13 +2948,15 @@ class _RechargeScreenState extends State<RechargeScreen> {
                                       color: Colors.grey[500],
                                       fontWeight: FontWeight.w600,
                                     ),
-                                    contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                                    contentPadding: const EdgeInsets.symmetric(
+                                        vertical: 10),
                                   ),
                                 ),
                               ),
                               if (_phoneCtrl.text.isNotEmpty)
                                 GestureDetector(
-                                  onTap: () => setState(() => _phoneCtrl.clear()),
+                                  onTap: () =>
+                                      setState(() => _phoneCtrl.clear()),
                                   child: Padding(
                                     padding: const EdgeInsets.only(left: 4),
                                     child: Icon(
@@ -2793,25 +2971,20 @@ class _RechargeScreenState extends State<RechargeScreen> {
                           ),
                         ),
                       ),
-
                       const SizedBox(width: 8),
-
                       _buildContactBadgeIcon(),
                     ],
                   ),
-
                   if (_cabinetSettings.suggestedNumbers &&
                       _phoneCtrl.text.isNotEmpty &&
                       _phoneCtrl.text.length < 9)
                     _buildSuggestedNumbersTray(),
-
                   _buildNorthGateToggle(),
                 ],
               ),
             ),
           ],
         ),
-
         if (_showSolfaAlertPopup)
           Positioned(
             top: -26,
@@ -2989,7 +3162,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
                     SystemChannels.textInput.invokeMethod('TextInput.hide');
                   },
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       textDirection: TextDirection.rtl,
@@ -3027,10 +3201,13 @@ class _RechargeScreenState extends State<RechargeScreen> {
     );
   }
 
-  void _openCabinetSettingsModal() {
+  Future<void> _openCabinetSettingsModal() async {
+    final latestSettings = await CabinetLocalStorageService.getSettings();
+    if (!mounted) return;
+    setState(() => _cabinetSettings = latestSettings);
     TelecomCabinetSettingsDialog.show(
       context,
-      settings: _cabinetSettings,
+      settings: latestSettings,
       primaryColor: _c,
       onSettingsChanged: (newSettings) {
         setState(() {
@@ -3088,7 +3265,9 @@ class _RechargeScreenState extends State<RechargeScreen> {
                     ? const Duration(milliseconds: 220)
                     : Duration.zero,
                 curve: Curves.easeOutCubic,
-                right: (_selectedTabIndex < tabs.length ? _selectedTabIndex : 0) * tabWidth,
+                right:
+                    (_selectedTabIndex < tabs.length ? _selectedTabIndex : 0) *
+                        tabWidth,
                 top: 0,
                 bottom: 0,
                 width: tabWidth,
@@ -3155,8 +3334,12 @@ class _RechargeScreenState extends State<RechargeScreen> {
                         });
                         if (_currentType == NetworkType.yemenMobile &&
                             tabs[index] == 'باقات' &&
-                            _phoneCtrl.text.replaceAll(RegExp(r'\D'), '').length >= 9) {
-                          _fetchLiveOffers(_phoneCtrl.text, fromPackagesTab: true);
+                            _phoneCtrl.text
+                                    .replaceAll(RegExp(r'\D'), '')
+                                    .length >=
+                                9) {
+                          _fetchLiveOffers(_phoneCtrl.text,
+                              fromPackagesTab: true);
                         }
                       },
                       child: Center(
@@ -3169,8 +3352,11 @@ class _RechargeScreenState extends State<RechargeScreen> {
                             fontWeight: FontWeight.bold,
                             color: isSelected
                                 ? _tabSelectedTextColor
-                                : (_currentType == NetworkType.emenNet || _currentType == NetworkType.hatif
-                                    ? (_selectedTabIndex == 1 ? const Color(0xFFF18312) : const Color(0xFF302C81))
+                                : (_currentType == NetworkType.emenNet ||
+                                        _currentType == NetworkType.hatif
+                                    ? (_selectedTabIndex == 1
+                                        ? const Color(0xFFF18312)
+                                        : const Color(0xFF302C81))
                                     : (_currentType == NetworkType.you
                                         ? const Color(0xFF5A4A1B)
                                         : (_currentType == NetworkType.sabafon
@@ -3244,7 +3430,7 @@ class _RechargeScreenState extends State<RechargeScreen> {
         onPackageSelected: (pkg) {
           _showYemenMobileConfirmSheet(
             serviceName: 'عدن نت',
-            categoryName: 'باقات عدن نت',
+            categoryName: 'باقة ${pkg.data}',
             phone: _phoneCtrl.text.trim(),
             amount: pkg.price.toDouble(),
             serviceOverride: 'aden_net',
@@ -3275,7 +3461,8 @@ class _RechargeScreenState extends State<RechargeScreen> {
         hasQueriedLandline: _hasQueriedLandline,
         queryLandlineAmount: _queryLandlineAmount,
         queryLandlineDesc: _queryLandlineDesc,
-        onQueryPressed: ({customType}) => _onQueryPressed(customType: customType),
+        onQueryPressed: ({customType}) =>
+            _onQueryPressed(customType: customType),
         onConfirmSheet: _showYemenMobileConfirmSheet,
         onShowError: _showError,
         onUnfocus: () {
@@ -3373,11 +3560,35 @@ class _RechargeScreenState extends State<RechargeScreen> {
   }
 
   Widget _buildFouriTab() {
-    final vouchers = switch (_currentType) {
+    final fallbackVouchers = switch (_currentType) {
       NetworkType.you => _youVouchers,
       NetworkType.wai => _whyVouchers,
       _ => _ymVouchers,
     };
+    final companyKey = switch (_currentType) {
+      NetworkType.you => 'you',
+      NetworkType.wai => 'why',
+      _ => 'yemen_mobile',
+    };
+    final rawDynamicFawry =
+        AppConfigService.instance.getCatalogSection(companyKey, 'fawry');
+    final vouchers = rawDynamicFawry.isNotEmpty
+        ? rawDynamicFawry.map((m) {
+            final price = int.tryParse((m['price'] ?? '0').toString()) ?? 0;
+            final denom = int.tryParse(
+                    (m['denomination'] ?? m['code'] ?? m['num'] ?? price)
+                        .toString()
+                        .replaceAll(RegExp(r'[^0-9]'), '')) ??
+                price;
+            final dur =
+                (m['validity'] ?? m['duration'] ?? m['name'] ?? '').toString();
+            return VoucherItem(
+              denomination: denom > 0 ? denom : price,
+              price: price > 0 ? price : denom,
+              duration: dur.isNotEmpty ? dur : 'فئة $denom',
+            );
+          }).toList()
+        : fallbackVouchers;
 
     return Transform.translate(
       offset: const Offset(0, -16),
@@ -3458,12 +3669,14 @@ class _RechargeScreenState extends State<RechargeScreen> {
                           padding: const EdgeInsets.symmetric(vertical: 8),
                           decoration: BoxDecoration(
                             color: _c,
-                            borderRadius: const BorderRadius.vertical(top: Radius.circular(13.5)),
+                            borderRadius: const BorderRadius.vertical(
+                                top: Radius.circular(13.5)),
                           ),
                           child: Column(
                             children: [
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceAround,
                                 children: [
                                   const Text(
                                     '==',
@@ -3476,13 +3689,19 @@ class _RechargeScreenState extends State<RechargeScreen> {
                                   Text(
                                     'فئة',
                                     style: StarTheme.font(
-                                      color: _currentType == NetworkType.you ? const Color(0xFF1D150B) : Colors.white,
+                                      color: _currentType == NetworkType.you
+                                          ? const Color(0xFF1D150B)
+                                          : Colors.white,
                                       fontSize: 11,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
                                   Icon(Icons.sim_card,
-                                      color: _currentType == NetworkType.you ? const Color(0xFF1D150B).withValues(alpha: 0.7) : Colors.white70, size: 12),
+                                      color: _currentType == NetworkType.you
+                                          ? const Color(0xFF1D150B)
+                                              .withValues(alpha: 0.7)
+                                          : Colors.white70,
+                                      size: 12),
                                 ],
                               ),
                               const SizedBox(height: 2),
@@ -3491,7 +3710,9 @@ class _RechargeScreenState extends State<RechargeScreen> {
                                 style: StarTheme.font(
                                   fontSize: 22,
                                   fontWeight: FontWeight.w900,
-                                  color: _currentType == NetworkType.you ? const Color(0xFF1D150B) : Colors.white,
+                                  color: _currentType == NetworkType.you
+                                      ? const Color(0xFF1D150B)
+                                      : Colors.white,
                                 ),
                               ),
                             ],
@@ -3500,14 +3721,17 @@ class _RechargeScreenState extends State<RechargeScreen> {
                         const Spacer(),
                         Text(
                           'السعر',
-                          style: StarTheme.font(fontSize: 11, color: Colors.grey[700]),
+                          style: StarTheme.font(
+                              fontSize: 11, color: Colors.grey[700]),
                         ),
                         Text(
                           '${item.price} ريال',
                           style: StarTheme.font(
                             fontSize: 14,
                             fontWeight: FontWeight.bold,
-                            color: _currentType == NetworkType.you ? const Color(0xFF1D150B) : _c,
+                            color: _currentType == NetworkType.you
+                                ? const Color(0xFF1D150B)
+                                : _c,
                           ),
                         ),
                         const Spacer(),
@@ -3516,12 +3740,14 @@ class _RechargeScreenState extends State<RechargeScreen> {
                           padding: const EdgeInsets.symmetric(vertical: 4),
                           decoration: BoxDecoration(
                             color: switch (_currentType) {
-                            NetworkType.wai => const Color(0xFFBCE701),
-                            NetworkType.you => const Color(0xFFF9E9B8),
-                            NetworkType.yemenMobile => const Color(0xFFFFE0BA),
-                            _ => const Color(0xFFFFE0BA),
-                          },
-                            borderRadius: const BorderRadius.vertical(bottom: Radius.circular(13.5)),
+                              NetworkType.wai => const Color(0xFFBCE701),
+                              NetworkType.you => const Color(0xFFF9E9B8),
+                              NetworkType.yemenMobile =>
+                                const Color(0xFFFFE0BA),
+                              _ => const Color(0xFFFFE0BA),
+                            },
+                            borderRadius: const BorderRadius.vertical(
+                                bottom: Radius.circular(13.5)),
                           ),
                           alignment: Alignment.center,
                           child: Text(
@@ -3529,7 +3755,9 @@ class _RechargeScreenState extends State<RechargeScreen> {
                             style: StarTheme.font(
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
-                              color: _currentType == NetworkType.you ? const Color(0xFF1D150B) : _c,
+                              color: _currentType == NetworkType.you
+                                  ? const Color(0xFF1D150B)
+                                  : _c,
                             ),
                           ),
                         ),

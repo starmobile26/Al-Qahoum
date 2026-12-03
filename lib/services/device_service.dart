@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:crypto/crypto.dart';
 import 'package:device_info_plus/device_info_plus.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:myapp/services/auth_service.dart';
 import 'package:myapp/services/notification_service.dart';
@@ -14,19 +18,99 @@ class DeviceService {
   static final DeviceService instance = DeviceService._();
 
   static const String _prefDeviceIdKey = 'app_unique_device_id';
+  static const String _deviceAuthUrl =
+      'https://wefaq2.vercel.app/api/device-auth';
   String? _cachedDeviceId;
 
   Future<String> getDeviceId() async {
-    if (_cachedDeviceId != null) return _cachedDeviceId!;
+    if (_cachedDeviceId != null && !_cachedDeviceId!.startsWith('dev_')) {
+      return _cachedDeviceId!;
+    }
     final prefs = await SharedPreferences.getInstance();
     var id = prefs.getString(_prefDeviceIdKey);
-    if (id == null || id.isEmpty) {
-      final rand = Random().nextInt(900000) + 100000;
-      id = 'dev_${DateTime.now().millisecondsSinceEpoch}_$rand';
+    if (id == null || id.isEmpty || id.startsWith('dev_')) {
+      final hw = await getHardwareFingerprint();
+      if (hw.isNotEmpty && hw != 'unknown_hardware') {
+        id = sha256.convert(utf8.encode(hw)).toString().substring(0, 16);
+      } else {
+        final rng = Random.secure();
+        id = List.generate(16, (_) => rng.nextInt(16).toRadixString(16)).join();
+      }
       await prefs.setString(_prefDeviceIdKey, id);
     }
     _cachedDeviceId = id;
     return id;
+  }
+
+  Future<Map<String, dynamic>> _callDeviceAuthApi(
+      Map<String, dynamic> payload) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      throw StateError('يجب تسجيل الدخول أولاً.');
+    }
+    final idToken = await user.getIdToken();
+    if (idToken == null || idToken.isEmpty) {
+      throw StateError('تعذر التحقق من جلسة الدخول.');
+    }
+
+    final res = await http
+        .post(
+          Uri.parse(_deviceAuthUrl),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $idToken',
+          },
+          body: jsonEncode(payload),
+        )
+        .timeout(const Duration(seconds: 25));
+
+    Map<String, dynamic> data = {};
+    try {
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) data = decoded;
+    } catch (_) {}
+
+    if (res.statusCode >= 400 || data['ok'] != true) {
+      throw StateError(
+        data['error']?.toString() ?? 'تعذر إتمام عملية التحقق من الجهاز.',
+      );
+    }
+    return data;
+  }
+
+  Future<void> notifyPrimaryDeviceOfLogin() async {
+    try {
+      final details = await getDeviceDetails();
+      await _callDeviceAuthApi({
+        'action': 'notify_login',
+        'model': details['model'] ?? '',
+        'os': details['os'] ?? '',
+      });
+    } catch (e) {
+      debugPrint('notifyPrimaryDeviceOfLogin skipped: $e');
+    }
+  }
+
+  Future<Map<String, dynamic>> sendDeviceVerificationOtp() async {
+    return _callDeviceAuthApi({'action': 'send_device_otp'});
+  }
+
+  Future<Map<String, dynamic>> verifyDeviceVerificationOtp({
+    required String otpToken,
+    required String code,
+  }) async {
+    final deviceId = await getDeviceId();
+    final hardwareId = await getHardwareFingerprint();
+    final details = await getDeviceDetails();
+    return _callDeviceAuthApi({
+      'action': 'verify_device_otp',
+      'otpToken': otpToken,
+      'code': code.trim(),
+      'deviceId': deviceId,
+      'hardwareId': hardwareId,
+      'model': details['model'] ?? 'جهاز جوال',
+      'os': details['os'] ?? 'Android',
+    });
   }
 
   Future<Map<String, String>> getDeviceDetails() async {
@@ -92,6 +176,18 @@ class DeviceService {
 
   Future<Map<String, dynamic>> checkDeviceAuthorization(String uid) async {
     try {
+      // السماح بالدخول من أي جهاز إذا فعّلت الإدارة خيار إلغاء تأكيد الأجهزة لهذا الحساب (مثل حساب مراجعة Google Play)
+      try {
+        final userSnap = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(uid)
+            .get();
+        if (userSnap.exists &&
+            userSnap.data()?['skipDeviceVerification'] == true) {
+          return {'allowed': true, 'status': 'approved'};
+        }
+      } catch (_) {}
+
       final deviceId = await getDeviceId();
       final hardwareId = await getHardwareFingerprint();
       final details = await getDeviceDetails();
@@ -114,8 +210,9 @@ class DeviceService {
         }
       }
 
-      if (devices.isEmpty) {
+      if (!snap.exists) {
         await registerCurrentDevice(userId: uid, isPrimary: true, status: 'approved');
+        unawaited(notifyPrimaryDeviceOfLogin());
         return {'allowed': true, 'status': 'approved'};
       }
 
@@ -172,23 +269,18 @@ class DeviceService {
             isPrimary: true,
             status: 'approved',
           );
+          unawaited(notifyPrimaryDeviceOfLogin());
           return {'allowed': true, 'status': 'approved'};
         } else {
           await _recordPendingAttempt(uid, deviceId, devices, matchedIndex, hardwareId: hardwareId);
-          return {
-            'allowed': false,
-            'status': 'pending',
-            'reason': 'جهاز غير مصرح به. تم إرسال طلب اعتماد لجهازك الرئيسي',
-          };
+          unawaited(notifyPrimaryDeviceOfLogin());
+          return await _buildPendingResult(uid, deviceId, details);
         }
       }
 
       await _recordPendingAttempt(uid, deviceId, devices, -1, hardwareId: hardwareId);
-      return {
-        'allowed': false,
-        'status': 'pending',
-        'reason': 'جهاز غير مصرح به. تم إرسال طلب اعتماد لجهازك الرئيسي',
-      };
+      unawaited(notifyPrimaryDeviceOfLogin());
+      return await _buildPendingResult(uid, deviceId, details);
     } catch (e) {
       debugPrint('Error in checkDeviceAuthorization: $e');
       return {
@@ -197,6 +289,40 @@ class DeviceService {
         'reason': 'تعذر التحقق من مصادقة الجهاز. يرجى المحاولة مرة أخرى.',
       };
     }
+  }
+
+  Future<Map<String, dynamic>> _buildPendingResult(
+    String uid,
+    String deviceId,
+    Map<String, String> details,
+  ) async {
+    String fullName = '';
+    String accountNumber = '';
+    String phoneNumber = '';
+    try {
+      final userSnap =
+          await FirebaseFirestore.instance.collection('users').doc(uid).get();
+      if (userSnap.exists) {
+        final d = userSnap.data() ?? {};
+        fullName = (d['fullName'] ?? d['name'] ?? '').toString();
+        accountNumber =
+            (d['accountNumber'] ?? d['clientNumber'] ?? '').toString();
+        phoneNumber = (d['phoneNumber'] ?? d['phone'] ?? '').toString();
+      }
+    } catch (_) {}
+
+    return {
+      'allowed': false,
+      'status': 'pending',
+      'uid': uid,
+      'deviceId': deviceId,
+      'model': details['model'] ?? 'جهاز جوال',
+      'os': details['os'] ?? 'Android',
+      'fullName': fullName,
+      'accountNumber': accountNumber,
+      'phoneNumber': phoneNumber,
+      'reason': 'لا تمتلك ترخيص للجهاز المستخدم، يرجى تأكيد الجهاز للمتابعة.',
+    };
   }
 
   Future<void> _recordPendingAttempt(
@@ -288,6 +414,57 @@ class DeviceService {
     await updateDeviceStatus(uid, deviceId, 'blocked');
   }
 
+  /// يتحقق أثناء فتح الشاشة الرئيسية أن الجهاز ما زال معتمداً ولم يتم حذفه من الإدارة أو من جهاز آخر.
+  Future<bool> verifyActiveSessionDevice(String uid) async {
+    try {
+      final deviceId = await getDeviceId();
+      final hardwareId = await getHardwareFingerprint();
+      final details = await getDeviceDetails();
+      final currentModel = (details['model'] ?? '').trim().toUpperCase();
+
+      final docRef = FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .collection('user_devices')
+          .doc(uid);
+      final snap = await docRef.get();
+      if (!snap.exists) {
+        await registerCurrentDevice(
+          userId: uid,
+          isPrimary: true,
+          status: 'approved',
+        );
+        return true;
+      }
+
+      final rawList = snap.data()?['devices'];
+      final List<Map<String, dynamic>> devices = [];
+      if (rawList is List) {
+        for (final item in rawList) {
+          if (item is Map) devices.add(Map<String, dynamic>.from(item));
+        }
+      }
+
+      final matched = devices.where((d) {
+        if (d['deviceId'] == deviceId) return true;
+        if (hardwareId.isNotEmpty && hardwareId != 'unknown_hardware') {
+          final h = (d['hardwareId'] ?? '').toString().toLowerCase().trim();
+          if (h.isNotEmpty && h == hardwareId) return true;
+        }
+        if (currentModel.isNotEmpty) {
+          final m = (d['model'] ?? '').toString().trim().toUpperCase();
+          if (m.isNotEmpty && m == currentModel) return true;
+        }
+        return false;
+      }).toList();
+
+      if (matched.isEmpty) return false;
+      return matched.any((d) => (d['status'] ?? 'approved') == 'approved');
+    } catch (_) {
+      return true;
+    }
+  }
+
   Future<void> registerCurrentDevice({
     String? userId,
     bool? isPrimary,
@@ -341,7 +518,11 @@ class DeviceService {
         oldDev = devices[existingIndex];
       }
 
-      final bool isDocEmpty = !snap.exists || devices.isEmpty;
+      final bool isDocEmpty = !snap.exists;
+      if (snap.exists && oldDev == null && status == null) {
+        // المستند موجود مسبقاً والجهاز غير موجود فيه (تم حذفه من الإدارة أو الإعدادات) — لا يُعاد تسجيله تلقائياً
+        return;
+      }
       final bool primaryVal = isPrimary ?? (oldDev?['isPrimary'] == true || isDocEmpty);
       final String statusVal = status ?? (oldDev?['status'] as String?) ?? 'approved';
 

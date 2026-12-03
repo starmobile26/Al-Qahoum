@@ -7,7 +7,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
-import 'package:myapp/services/sound_service.dart';
+import 'package:myapp/screens/Settings/order_review_dialog.dart';
+import 'package:myapp/screens/Settings/recharge_payment_success_sheet.dart';
+import 'package:myapp/services/star_receipt_service.dart';
 import 'package:myapp/theme/star_theme.dart';
 import 'package:myapp/utils/app_error_dialog.dart';
 import 'package:myapp/utils/app_loading_overlay.dart';
@@ -32,6 +34,7 @@ class _NetworkWithdrawalsScreenState extends State<NetworkWithdrawalsScreen> {
   final _amountController = TextEditingController();
   final _phoneOrAccountController = TextEditingController();
   final _noteController = TextEditingController();
+  String _selectedPaymentMethod = 'خدمة حاسب - بنك الكريمي';
 
   final _amountFocus = FocusNode();
   final _phoneFocus = FocusNode();
@@ -61,6 +64,52 @@ class _NetworkWithdrawalsScreenState extends State<NetworkWithdrawalsScreen> {
     super.dispose();
   }
 
+  Future<void> _showWithdrawalConfirmation(double currentBalance) async {
+    final amountText = _amountController.text.trim();
+    final amount = double.tryParse(amountText) ?? 0.0;
+
+    if (amount <= 0) {
+      AppErrorDialog.show(context, 'يرجى إدخال مبلغ صحيح لسحب الرصيد.');
+      return;
+    }
+
+    if (amount > currentBalance) {
+      AppErrorDialog.show(
+        context,
+        'المبلغ المطلوب (${NumberFormat('#,###.##').format(amount)} ر.ي) أكبر من رصيدك المتاح الحالي (${NumberFormat('#,###.##').format(currentBalance)} ر.ي).',
+      );
+      return;
+    }
+
+    if (_phoneOrAccountController.text.trim().isEmpty) {
+      AppErrorDialog.show(
+          context, 'يرجى إدخال رقم الحساب أو الهاتف لتحويل المبلغ إليه.');
+      return;
+    }
+
+    if (FirebaseAuth.instance.currentUser == null) {
+      AppErrorDialog.show(context, 'يرجى تسجيل الدخول لتنفيذ طلب السحب.');
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+    await OrderReviewDialog.show(
+      context,
+      serviceName: widget.networkName,
+      categoryName: _selectedPaymentMethod,
+      targetValue: 'سحب رصيد شبكة',
+      amount: amountText,
+      rateDisplay: '0',
+      totalCost: amount,
+      serviceHeader: 'الشبكة',
+      categoryHeader: 'البنك',
+      targetHeader: 'الطلب',
+      showSmsButton: false,
+      compactMode: true,
+      onConfirm: () => _submitWithdrawalRequest(currentBalance),
+    );
+  }
+
   Future<void> _submitWithdrawalRequest(double currentBalance) async {
     final amountText = _amountController.text.trim();
     final amount = double.tryParse(amountText) ?? 0.0;
@@ -80,7 +129,8 @@ class _NetworkWithdrawalsScreenState extends State<NetworkWithdrawalsScreen> {
 
     final targetAccount = _phoneOrAccountController.text.trim();
     if (targetAccount.isEmpty) {
-      AppErrorDialog.show(context, 'يرجى إدخال رقم الحساب أو الهاتف لتحويل المبلغ إليه.');
+      AppErrorDialog.show(
+          context, 'يرجى إدخال رقم الحساب أو الهاتف لتحويل المبلغ إليه.');
       return;
     }
 
@@ -95,7 +145,8 @@ class _NetworkWithdrawalsScreenState extends State<NetworkWithdrawalsScreen> {
     AppLoadingOverlay.show(context);
 
     try {
-      final userRef = FirebaseFirestore.instance.collection('users').doc(user.uid);
+      final userRef =
+          FirebaseFirestore.instance.collection('users').doc(user.uid);
       final opDigits = (10000000 + Random().nextInt(90000000)).toString();
 
       await FirebaseFirestore.instance.runTransaction((tx) async {
@@ -104,12 +155,18 @@ class _NetworkWithdrawalsScreenState extends State<NetworkWithdrawalsScreen> {
         final double liveBal = (profile['balance'] as num?)?.toDouble() ?? 0.0;
 
         if (liveBal < amount) {
-          throw StateError('رصيدك الحالي (${liveBal.toStringAsFixed(2)} ر.ي) غير كافٍ لسحب مبلغ (${amount.toStringAsFixed(2)} ر.ي).');
+          throw StateError(
+              'رصيدك الحالي (${liveBal.toStringAsFixed(2)} ر.ي) غير كافٍ لسحب مبلغ (${amount.toStringAsFixed(2)} ر.ي).');
         }
 
         final double newBal = liveBal - amount;
-        final userPhone = (profile['phoneNumber'] ?? profile['phone'] ?? user.phoneNumber ?? '').toString();
-        final userName = (profile['name'] ?? profile['fullName'] ?? 'مالك شبكة').toString();
+        final userPhone = (profile['phoneNumber'] ??
+                profile['phone'] ??
+                user.phoneNumber ??
+                '')
+            .toString();
+        final userName =
+            (profile['name'] ?? profile['fullName'] ?? 'مالك شبكة').toString();
 
         tx.update(userRef, {
           'balance': newBal,
@@ -141,6 +198,7 @@ class _NetworkWithdrawalsScreenState extends State<NetworkWithdrawalsScreen> {
           'net': widget.networkName,
           'cat': 'سحب رصيد',
           'targetAccount': targetAccount,
+          'paymentMethod': _selectedPaymentMethod,
           'phone': targetAccount,
           'ph': targetAccount,
           'senderName': userName,
@@ -169,7 +227,6 @@ class _NetworkWithdrawalsScreenState extends State<NetworkWithdrawalsScreen> {
       });
 
       if (!mounted) return;
-      SoundService.instance.playSuccess();
       AppLoadingOverlay.hide();
 
       _amountController.clear();
@@ -180,6 +237,7 @@ class _NetworkWithdrawalsScreenState extends State<NetworkWithdrawalsScreen> {
         opDigits: opDigits,
         amount: amount,
         targetAccount: targetAccount,
+        paymentMethod: _selectedPaymentMethod,
       );
     } catch (e) {
       if (mounted) {
@@ -198,6 +256,7 @@ class _NetworkWithdrawalsScreenState extends State<NetworkWithdrawalsScreen> {
     required String opDigits,
     required double amount,
     required String targetAccount,
+    required String paymentMethod,
   }) {
     showModalBottomSheet<void>(
       context: context,
@@ -205,72 +264,17 @@ class _NetworkWithdrawalsScreenState extends State<NetworkWithdrawalsScreen> {
       backgroundColor: Colors.transparent,
       builder: (sheetContext) => Directionality(
         textDirection: TextDirection.rtl,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 72,
-                height: 72,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFE7F6EE),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.check_circle_rounded,
-                  color: Color(0xFF16834A),
-                  size: 46,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'تم تقديم طلب السحب بنجاح',
-                style: StarTheme.font(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
-                  color: StarTheme.textDark,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'رقم العملية: #$opDigits\nالمبلغ: ${NumberFormat('#,###').format(amount)} ر.ي\nالحساب المحول إليه: $targetAccount\nالطلب قيد المراجعة وسيتم تحويل المبلغ وتأكيد العملية.',
-                textAlign: TextAlign.center,
-                style: StarTheme.font(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: StarTheme.textMuted,
-                  height: 1.5,
-                ),
-              ),
-              const SizedBox(height: 24),
-              SizedBox(
-                width: double.infinity,
-                height: 52,
-                child: FilledButton(
-                  onPressed: () => Navigator.of(sheetContext).pop(),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFFB20443),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                  ),
-                  child: Text(
-                    'تم',
-                    style: StarTheme.font(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w900,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
+        child: RechargePaymentSuccessSheet(
+          accentColor: StarTheme.primaryBerry,
+          transId: opDigits,
+          serviceName: 'سحب رصيد مبيعات الشبكة ${widget.networkName}',
+          categoryName: paymentMethod,
+          phone: targetAccount,
+          phoneLabel: 'الحساب المحول إليه',
+          amount: NumberFormat('#,###.##').format(amount),
+          amountLabel: 'المبلغ',
+          successTitle: 'تم تقديم طلب السحب بنجاح',
+          onClose: () => Navigator.of(sheetContext).pop(),
         ),
       ),
     );
@@ -289,8 +293,9 @@ class _NetworkWithdrawalsScreenState extends State<NetworkWithdrawalsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const primaryColor = Color(0xFFB20443);
-    final double enteredAmount = double.tryParse(_amountController.text.trim()) ?? 0.0;
+    const primaryColor = Color(0xFFA91919);
+    final double enteredAmount =
+        double.tryParse(_amountController.text.trim()) ?? 0.0;
     final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
 
     return Directionality(
@@ -327,7 +332,9 @@ class _NetworkWithdrawalsScreenState extends State<NetworkWithdrawalsScreen> {
               .snapshots(),
           builder: (context, userSnap) {
             final userData = userSnap.data?.data() ?? {};
-            final double liveBalance = (userData['balance'] as num?)?.toDouble() ?? widget.totalSales.toDouble();
+            final double liveBalance =
+                (userData['balance'] as num?)?.toDouble() ??
+                    widget.totalSales.toDouble();
 
             return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
               stream: FirebaseFirestore.instance
@@ -348,8 +355,12 @@ class _NetworkWithdrawalsScreenState extends State<NetworkWithdrawalsScreen> {
                 }
 
                 withdrawals.sort((a, b) {
-                  final da = DateTime.tryParse('${a['d'] ?? a['date'] ?? a['createdAt'] ?? ''}') ?? DateTime(2000);
-                  final db = DateTime.tryParse('${b['d'] ?? b['date'] ?? b['createdAt'] ?? ''}') ?? DateTime(2000);
+                  final da = DateTime.tryParse(
+                          '${a['d'] ?? a['date'] ?? a['createdAt'] ?? ''}') ??
+                      DateTime(2000);
+                  final db = DateTime.tryParse(
+                          '${b['d'] ?? b['date'] ?? b['createdAt'] ?? ''}') ??
+                      DateTime(2000);
                   return db.compareTo(da);
                 });
 
@@ -364,7 +375,7 @@ class _NetworkWithdrawalsScreenState extends State<NetworkWithdrawalsScreen> {
                           padding: const EdgeInsets.all(18),
                           decoration: BoxDecoration(
                             gradient: const LinearGradient(
-                              colors: [Color(0xFFB20443), Color(0xFF880233)],
+                              colors: [Color(0xFFA91919), Color(0xFF880233)],
                               begin: Alignment.topRight,
                               end: Alignment.bottomLeft,
                             ),
@@ -381,20 +392,24 @@ class _NetworkWithdrawalsScreenState extends State<NetworkWithdrawalsScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
                                     'إجمالي الرصيد المتاح للسحب',
                                     style: StarTheme.font(
                                       fontSize: 13,
                                       fontWeight: FontWeight.w700,
-                                      color: Colors.white.withValues(alpha: 0.9),
+                                      color:
+                                          Colors.white.withValues(alpha: 0.9),
                                     ),
                                   ),
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 4),
                                     decoration: BoxDecoration(
-                                      color: Colors.white.withValues(alpha: 0.16),
+                                      color:
+                                          Colors.white.withValues(alpha: 0.16),
                                       borderRadius: BorderRadius.circular(20),
                                     ),
                                     child: Text(
@@ -431,241 +446,266 @@ class _NetworkWithdrawalsScreenState extends State<NetworkWithdrawalsScreen> {
                         ),
                       ),
                     ),
-
                     SliverToBoxAdapter(
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 8),
                         child: Container(
                           padding: const EdgeInsets.all(18),
                           decoration: BoxDecoration(
                             color: Colors.white,
-                        borderRadius: BorderRadius.circular(22),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.035),
-                            blurRadius: 14,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 36,
-                                height: 36,
-                                decoration: BoxDecoration(
-                                  color: primaryColor.withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: const Icon(Icons.outbox_rounded, color: primaryColor, size: 20),
+                            borderRadius: BorderRadius.circular(22),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.035),
+                                blurRadius: 14,
+                                offset: const Offset(0, 4),
                               ),
-                              const SizedBox(width: 10),
-                              Text(
-                                'طلب سحب رصيد جديد',
-                                style: StarTheme.font(
-                                  fontSize: 15.5,
-                                  fontWeight: FontWeight.w900,
-                                  color: StarTheme.textDark,
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    width: 36,
+                                    height: 36,
+                                    decoration: BoxDecoration(
+                                      color:
+                                          primaryColor.withValues(alpha: 0.1),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: const Icon(Icons.outbox_rounded,
+                                        color: primaryColor, size: 20),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Text(
+                                    'طلب سحب رصيد جديد',
+                                    style: StarTheme.font(
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: StarTheme.textDark,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 16),
+                              Padding(
+                                padding:
+                                    const EdgeInsets.only(right: 2, bottom: 6),
+                                child: Text(
+                                  'المبلغ المطلوب سحبه',
+                                  style: StarTheme.font(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                    color: const Color(0xFF1E293B),
+                                  ),
+                                ),
+                              ),
+                              _buildCustomInput(
+                                controller: _amountController,
+                                focusNode: _amountFocus,
+                                hintText: 'ادخل المبلغ',
+                                icon: Icons.payments_rounded,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                        decimal: true),
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.allow(
+                                      RegExp(r'^\d+\.?\d*'))
+                                ],
+                                suffixText: 'ر.ي',
+                              ),
+                              if (enteredAmount > 0) ...[
+                                const SizedBox(height: 6),
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 4),
+                                  child: Text(
+                                    arabicYemeniRiyalAmountWords(enteredAmount),
+                                    style: StarTheme.font(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: primaryColor,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 14),
+                              Padding(
+                                padding:
+                                    const EdgeInsets.only(right: 2, bottom: 6),
+                                child: Text(
+                                  'اختر البنك',
+                                  style: StarTheme.font(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                    color: const Color(0xFF1E293B),
+                                  ),
+                                ),
+                              ),
+                              _buildPaymentMethodDropdown(),
+                              const SizedBox(height: 14),
+                              Padding(
+                                padding:
+                                    const EdgeInsets.only(right: 2, bottom: 6),
+                                child: Text(
+                                  'رقم الحساب',
+                                  style: StarTheme.font(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                    color: const Color(0xFF1E293B),
+                                  ),
+                                ),
+                              ),
+                              _buildCustomInput(
+                                controller: _phoneOrAccountController,
+                                focusNode: _phoneFocus,
+                                hintText: 'ادخل رقم حسابك',
+                                icon: Icons.account_balance_rounded,
+                                keyboardType: TextInputType.number,
+                              ),
+                              const SizedBox(height: 14),
+                              Padding(
+                                padding:
+                                    const EdgeInsets.only(right: 2, bottom: 6),
+                                child: Text(
+                                  'ملاحظات إضافية',
+                                  style: StarTheme.font(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                    color: const Color(0xFF1E293B),
+                                  ),
+                                ),
+                              ),
+                              _buildCustomInput(
+                                controller: _noteController,
+                                focusNode: _noteFocus,
+                                hintText: 'اكتب ملاحظاتك',
+                                icon: Icons.edit_note_rounded,
+                                keyboardType: TextInputType.text,
+                              ),
+                              const SizedBox(height: 20),
+                              SizedBox(
+                                height: 50,
+                                child: FilledButton(
+                                  onPressed: _isSubmitting
+                                      ? null
+                                      : () => _showWithdrawalConfirmation(
+                                          liveBalance),
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: primaryColor,
+                                    foregroundColor: Colors.white,
+                                    elevation: 1,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
+                                  child: _isSubmitting
+                                      ? const SizedBox(
+                                          height: 22,
+                                          width: 22,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2.5,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : Text(
+                                          'إرسال طلب السحب',
+                                          style: StarTheme.font(
+                                            fontSize: 15.5,
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.white,
+                                          ),
+                                        ),
                                 ),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 16),
-
-                          Padding(
-                            padding: const EdgeInsets.only(right: 2, bottom: 6),
-                            child: Text(
-                              'المبلغ المطلوب سحبه',
+                        ),
+                      ),
+                    ),
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'سجل السحوبات السابقة',
                               style: StarTheme.font(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: const Color(0xFF1E293B),
+                                fontSize: 16,
+                                fontWeight: FontWeight.w900,
+                                color: StarTheme.textDark,
                               ),
                             ),
-                          ),
-                          _buildCustomInput(
-                            controller: _amountController,
-                            focusNode: _amountFocus,
-                            hintText: 'ادخل المبلغ',
-                            icon: Icons.payments_rounded,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d+\.?\d*'))],
-                            suffixText: 'ر.ي',
-                          ),
-                          if (enteredAmount > 0) ...[
-                            const SizedBox(height: 6),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 4),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF1F5F9),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
                               child: Text(
-                                arabicYemeniRiyalAmountWords(enteredAmount),
+                                '${withdrawals.length} عمليات',
                                 style: StarTheme.font(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
-                                  color: primaryColor,
+                                  color: StarTheme.textMuted,
                                 ),
                               ),
                             ),
                           ],
-                          const SizedBox(height: 14),
-
-                          Padding(
-                            padding: const EdgeInsets.only(right: 2, bottom: 6),
-                            child: Text(
-                              'رقم الحساب / الهاتف للتحويل إليه',
-                              style: StarTheme.font(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: const Color(0xFF1E293B),
-                              ),
-                            ),
-                          ),
-                          _buildCustomInput(
-                            controller: _phoneOrAccountController,
-                            focusNode: _phoneFocus,
-                            hintText: 'ادخل رقم حسابك البنكي أو رقم هاتفك',
-                            icon: Icons.account_balance_rounded,
-                            keyboardType: TextInputType.text,
-                          ),
-                          const SizedBox(height: 14),
-
-                          Padding(
-                            padding: const EdgeInsets.only(right: 2, bottom: 6),
-                            child: Text(
-                              'ملاحظات إضافية (اختياري)',
-                              style: StarTheme.font(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: const Color(0xFF1E293B),
-                              ),
-                            ),
-                          ),
-                          _buildCustomInput(
-                            controller: _noteController,
-                            focusNode: _noteFocus,
-                            hintText: 'مثال: تحويل عبر بنك الكريمي أو العمقي',
-                            icon: Icons.edit_note_rounded,
-                            keyboardType: TextInputType.text,
-                          ),
-                          const SizedBox(height: 20),
-
-                          SizedBox(
-                            height: 50,
-                            child: FilledButton(
-                              onPressed: _isSubmitting ? null : () => _submitWithdrawalRequest(liveBalance),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: primaryColor,
-                                foregroundColor: Colors.white,
-                                elevation: 1,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                    ),
+                    if (withdrawals.isEmpty)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              vertical: 40, horizontal: 20),
+                          child: Center(
+                            child: Column(
+                              children: [
+                                Icon(Icons.history_rounded,
+                                    size: 48, color: Colors.grey.shade400),
+                                const SizedBox(height: 10),
+                                Text(
+                                  'لا توجد عمليات سحب سابقة لهذه الشبكة',
+                                  style: StarTheme.font(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: StarTheme.textMuted,
+                                  ),
                                 ),
-                              ),
-                              child: _isSubmitting
-                                  ? const SizedBox(
-                                      height: 22,
-                                      width: 22,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.5,
-                                        color: Colors.white,
-                                      ),
-                                    )
-                                  : Text(
-                                      'إرسال طلب السحب',
-                                      style: StarTheme.font(
-                                        fontSize: 15.5,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'سجل السحوبات السابقة',
-                          style: StarTheme.font(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w900,
-                            color: StarTheme.textDark,
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF1F5F9),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            '${withdrawals.length} عمليات',
-                            style: StarTheme.font(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: StarTheme.textMuted,
+                              ],
                             ),
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                if (withdrawals.isEmpty)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 20),
-                      child: Center(
-                        child: Column(
-                          children: [
-                            Icon(Icons.history_rounded, size: 48, color: Colors.grey.shade400),
-                            const SizedBox(height: 10),
-                            Text(
-                              'لا توجد عمليات سحب سابقة لهذه الشبكة',
-                              style: StarTheme.font(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: StarTheme.textMuted,
-                              ),
-                            ),
-                          ],
+                      )
+                    else
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(16, 6, 16, 32),
+                        sliver: SliverList(
+                          delegate: SliverChildBuilderDelegate(
+                            (context, index) {
+                              final tx = withdrawals[index];
+                              return _buildWithdrawalItemCard(tx);
+                            },
+                            childCount: withdrawals.length,
+                          ),
                         ),
                       ),
-                    ),
-                  )
-                else
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 32),
-                    sliver: SliverList(
-                      delegate: SliverChildBuilderDelegate(
-                        (context, index) {
-                          final tx = withdrawals[index];
-                          return _buildWithdrawalItemCard(tx);
-                        },
-                        childCount: withdrawals.length,
-                      ),
-                    ),
-                  ),
-              ],
+                  ],
+                );
+              },
             );
           },
-        );
-      },
-    ),
-  ),
-);
+        ),
+      ),
+    );
   }
 
   Widget _buildWithdrawalItemCard(Map<String, dynamic> tx) {
@@ -720,19 +760,18 @@ class _NetworkWithdrawalsScreenState extends State<NetworkWithdrawalsScreen> {
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: const Color(0xFFB20443).withValues(alpha: 0.1),
+                    color: const Color(0xFFA91919).withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: const Center(
                     child: Icon(
                       Icons.payments_rounded,
-                      color: Color(0xFFB20443),
+                      color: Color(0xFFA91919),
                       size: 22,
                     ),
                   ),
                 ),
                 const SizedBox(width: 12),
-
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -757,7 +796,6 @@ class _NetworkWithdrawalsScreenState extends State<NetworkWithdrawalsScreen> {
                     ],
                   ),
                 ),
-
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
@@ -766,12 +804,13 @@ class _NetworkWithdrawalsScreenState extends State<NetworkWithdrawalsScreen> {
                       style: StarTheme.font(
                         fontSize: 15,
                         fontWeight: FontWeight.w900,
-                        color: const Color(0xFFB20443),
+                        color: const Color(0xFFA91919),
                       ),
                     ),
                     const SizedBox(height: 5),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
                         color: statusBgColor,
                         borderRadius: BorderRadius.circular(8),
@@ -811,7 +850,7 @@ class _NetworkWithdrawalsScreenState extends State<NetworkWithdrawalsScreen> {
     List<TextInputFormatter>? inputFormatters,
     String? suffixText,
   }) {
-    const primaryColor = Color(0xFFB20443);
+    const primaryColor = Color(0xFFA91919);
 
     return Container(
       height: 50,
@@ -872,8 +911,93 @@ class _NetworkWithdrawalsScreenState extends State<NetworkWithdrawalsScreen> {
     );
   }
 
+  Widget _buildPaymentMethodDropdown() {
+    const primaryColor = Color(0xFFA91919);
+
+    return Container(
+      height: 56,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          value: _selectedPaymentMethod,
+          isExpanded: true,
+          icon: const Icon(Icons.keyboard_arrow_down_rounded),
+          iconEnabledColor: primaryColor,
+          dropdownColor: Colors.white,
+          style: StarTheme.font(
+            fontSize: 14,
+            fontWeight: FontWeight.bold,
+            color: const Color(0xFF0F172A),
+          ),
+          onChanged: (value) {
+            if (value != null) {
+              setState(() => _selectedPaymentMethod = value);
+            }
+          },
+          items: [
+            DropdownMenuItem(
+              value: 'شركة المشقاص للصرافة',
+              child: _buildPaymentMethodOption(
+                name: 'شركة المشقاص للصرافة',
+                imagePath: 'assets/images/msh.jpeg',
+              ),
+            ),
+            DropdownMenuItem(
+              value: 'خدمة حاسب - بنك الكريمي',
+              child: _buildPaymentMethodOption(
+                name: 'خدمة حاسب - بنك الكريمي',
+                imagePath: 'assets/images/ker.jpeg',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPaymentMethodOption({
+    required String name,
+    required String imagePath,
+  }) {
+    return Row(
+      textDirection: TextDirection.rtl,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: Image.asset(
+            imagePath,
+            width: 30,
+            height: 30,
+            fit: BoxFit.cover,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.right,
+            style: StarTheme.font(
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+              color: const Color(0xFF0F172A),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   static String _resolveReadiness(Map<String, dynamic> tx) {
-    final raw = '${tx['readiness'] ?? tx['status'] ?? tx['s'] ?? ''}'.toLowerCase().trim();
+    final raw = '${tx['readiness'] ?? tx['status'] ?? tx['s'] ?? ''}'
+        .toLowerCase()
+        .trim();
     if (raw.contains('fail') ||
         raw.contains('غير جاهز') ||
         raw.contains('فشل') ||
@@ -892,6 +1016,33 @@ class _NetworkWithdrawalsScreenState extends State<NetworkWithdrawalsScreen> {
       return 'قيد الانتظار';
     }
     return 'جاهز';
+  }
+
+  static String _formatHistoryDate(dynamic value) {
+    DateTime? date;
+    if (value is Timestamp) {
+      date = value.toDate();
+    } else if (value is DateTime) {
+      date = value;
+    } else if (value is num) {
+      date = DateTime.fromMillisecondsSinceEpoch(value.toInt());
+    } else if (value != null) {
+      final raw = value.toString();
+      final secondsMatch = RegExp(r'seconds=(\d+)').firstMatch(raw);
+      if (secondsMatch != null) {
+        final seconds = int.tryParse(secondsMatch.group(1)!);
+        if (seconds != null) {
+          date = DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+        }
+      } else {
+        date = DateTime.tryParse(raw);
+      }
+    }
+    if (date == null) return '';
+    final hour = date.hour.toString().padLeft(2, '0');
+    final minute = date.minute.toString().padLeft(2, '0');
+    final second = date.second.toString().padLeft(2, '0');
+    return '${date.day}-${date.month}-${date.year}  $hour:$minute:$second';
   }
 
   static String _formatDate(dynamic d) {
@@ -919,7 +1070,7 @@ class _WithdrawalDetailModalSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const primaryColor = Color(0xFFB20443);
+    const primaryColor = Color(0xFFA91919);
     final rawAmount = (transaction['amount'] is num)
         ? transaction['amount']
         : (double.tryParse('${transaction['amount']}') ?? 0.0);
@@ -930,18 +1081,42 @@ class _WithdrawalDetailModalSheet extends StatelessWidget {
     final tafqeetText = arabicYemeniRiyalAmountWords(rawAmount.toDouble());
 
     final id = '${transaction['id'] ?? transaction['operationId'] ?? ''}';
-    final readiness = _NetworkWithdrawalsScreenState._resolveReadiness(transaction);
-    final date = _NetworkWithdrawalsScreenState._formatDate(transaction['date'] ?? transaction['d'] ?? transaction['createdAt']);
-    final targetAccount = '${transaction['targetAccount'] ?? transaction['phone'] ?? transaction['ph'] ?? ''}'.trim();
-    final networkName = '${transaction['networkName'] ?? transaction['net'] ?? ''}'.trim();
+    final readiness =
+        _NetworkWithdrawalsScreenState._resolveReadiness(transaction);
+    final date = _NetworkWithdrawalsScreenState._formatHistoryDate(
+      transaction['transactionDate'] ??
+          transaction['timestamp'] ??
+          transaction['createdAt'] ??
+          transaction['date'] ??
+          transaction['d'],
+    );
+    final targetAccount =
+        '${transaction['targetAccount'] ?? transaction['phone'] ?? transaction['ph'] ?? ''}'
+            .trim();
+    final networkName =
+        '${transaction['networkName'] ?? transaction['net'] ?? ''}'.trim();
+    final paymentMethod =
+        '${transaction['paymentMethod'] ?? transaction['bankName'] ?? ''}'
+            .trim();
     final note = '${transaction['note'] ?? transaction['notes'] ?? ''}'.trim();
+    final receiptTransaction = <String, dynamic>{
+      ...transaction,
+      'transactionType': 'سحب رصيد مبيعات الشبكة',
+      'networkName': networkName,
+      'bankName': paymentMethod,
+      'targetAccount': targetAccount,
+      'phone': targetAccount,
+      'amount': rawAmount,
+      'notes': note,
+    };
 
     return Directionality(
       textDirection: TextDirection.rtl,
       child: SafeArea(
         top: false,
         child: SingleChildScrollView(
-          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+          padding:
+              EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
           child: Container(
             width: double.infinity,
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
@@ -968,7 +1143,6 @@ class _WithdrawalDetailModalSheet extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 14),
-
                 Image.asset(
                   'photo/5.png',
                   height: 44,
@@ -976,10 +1150,10 @@ class _WithdrawalDetailModalSheet extends StatelessWidget {
                   fit: BoxFit.contain,
                 ),
                 const SizedBox(height: 14),
-
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                   decoration: BoxDecoration(
                     gradient: StarTheme.cardGradient,
                     borderRadius: BorderRadius.circular(20),
@@ -1025,10 +1199,10 @@ class _WithdrawalDetailModalSheet extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 14),
-
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
                   decoration: BoxDecoration(
                     color: const Color(0xFFF3F6FA),
                     borderRadius: BorderRadius.circular(18),
@@ -1037,11 +1211,20 @@ class _WithdrawalDetailModalSheet extends StatelessWidget {
                     children: [
                       _buildInfoRow(label: 'رقم العملية', value: id),
                       const Divider(height: 1, color: Color(0xFFE5EAF0)),
-                      _buildInfoRow(label: 'الخدمة', value: 'سحب رصيد مبيعات'),
-                      if (networkName.isNotEmpty) ...[
-                        const Divider(height: 1, color: Color(0xFFE5EAF0)),
-                        _buildInfoRow(label: 'الشبكة', value: networkName),
-                      ],
+                      _buildInfoRow(
+                        label: 'الخدمة',
+                        value: 'سحب رصيد مبيعات الشبكة',
+                      ),
+                      const Divider(height: 1, color: Color(0xFFE5EAF0)),
+                      _buildInfoRow(
+                        label: 'الشبكة',
+                        value: networkName.isEmpty ? '-' : networkName,
+                      ),
+                      const Divider(height: 1, color: Color(0xFFE5EAF0)),
+                      _buildInfoRow(
+                        label: 'البنك',
+                        value: paymentMethod.isEmpty ? '-' : paymentMethod,
+                      ),
                       if (targetAccount.isNotEmpty) ...[
                         const Divider(height: 1, color: Color(0xFFE5EAF0)),
                         _buildInfoRow(
@@ -1049,7 +1232,8 @@ class _WithdrawalDetailModalSheet extends StatelessWidget {
                           value: targetAccount,
                           trailing: InkWell(
                             onTap: () {
-                              Clipboard.setData(ClipboardData(text: targetAccount));
+                              Clipboard.setData(
+                                  ClipboardData(text: targetAccount));
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(
                                   content: Text('تم نسخ رقم الحساب بنجاح'),
@@ -1066,17 +1250,25 @@ class _WithdrawalDetailModalSheet extends StatelessWidget {
                                 color: primaryColor.withValues(alpha: 0.1),
                                 borderRadius: BorderRadius.circular(6),
                               ),
-                              child: const Icon(Icons.copy_rounded, color: primaryColor, size: 14),
+                              child: const Icon(Icons.copy_rounded,
+                                  color: primaryColor, size: 14),
                             ),
                           ),
                         ),
                       ],
                       const Divider(height: 1, color: Color(0xFFE5EAF0)),
-                      _buildInfoRow(label: 'تاريخ العملية', value: date),
+                      _buildInfoRow(label: 'التاريخ', value: date),
                       const Divider(height: 1, color: Color(0xFFE5EAF0)),
-                      _buildInfoRow(label: 'المبلغ', value: '$amountText ر.ي', emphasized: true),
+                      _buildInfoRow(
+                          label: 'المبلغ',
+                          value: '$amountText ر.ي',
+                          emphasized: true),
                       const Divider(height: 1, color: Color(0xFFE5EAF0)),
-                      _buildInfoRow(label: 'الجاهزية', value: readiness, emphasized: true, isStatus: true),
+                      _buildInfoRow(
+                          label: 'الجاهزية',
+                          value: readiness,
+                          emphasized: true,
+                          isStatus: true),
                       if (note.isNotEmpty) ...[
                         const Divider(height: 1, color: Color(0xFFE5EAF0)),
                         _buildInfoRow(label: 'ملاحظات', value: note),
@@ -1085,16 +1277,79 @@ class _WithdrawalDetailModalSheet extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 16),
-
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _buildDetailActionButton(
+                      context: context,
+                      icon: Icons.share_rounded,
+                      label: 'مشاركة',
+                      onTap: () async {
+                        await StarReceiptService.instance.shareReceipt(
+                          context: context,
+                          transaction: receiptTransaction,
+                          opId: id,
+                          readiness: readiness,
+                          customerName:
+                              '${transaction['userName'] ?? transaction['senderName'] ?? ''}',
+                          customerPhone: '${transaction['userPhone'] ?? ''}',
+                        );
+                      },
+                    ),
+                    const SizedBox(width: 14),
+                    _buildDetailActionButton(
+                      context: context,
+                      icon: Icons.copy_rounded,
+                      label: 'نسخ',
+                      onTap: () {
+                        final copyText = [
+                          'رقم العملية: #$id',
+                          'الخدمة: سحب رصيد مبيعات الشبكة',
+                          'الشبكة: $networkName',
+                          'البنك: $paymentMethod',
+                          'الحساب المحول إليه: $targetAccount',
+                          'التاريخ: $date',
+                          'المبلغ: $amountText ر.ي',
+                          'الجاهزية: $readiness',
+                          if (note.isNotEmpty) 'ملاحظات: $note',
+                        ].join('\n');
+                        Clipboard.setData(ClipboardData(text: copyText));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('تم نسخ بيانات العملية بنجاح'),
+                            backgroundColor: StarTheme.primaryBerry,
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(width: 14),
+                    _buildDetailActionButton(
+                      context: context,
+                      icon: Icons.print_rounded,
+                      label: 'طباعة',
+                      onTap: () async {
+                        await StarReceiptService.instance.printReceipt(
+                          context: context,
+                          transaction: receiptTransaction,
+                          opId: id,
+                          readiness: readiness,
+                          customerName:
+                              '${transaction['userName'] ?? transaction['senderName'] ?? ''}',
+                          customerPhone: '${transaction['userPhone'] ?? ''}',
+                        );
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
                 SizedBox(
                   width: double.infinity,
                   height: 48,
-                  child: ElevatedButton(
-                    onPressed: () => Navigator.pop(context),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: primaryColor,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: Color(0xFFCBD5E1)),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
                       ),
@@ -1102,9 +1357,9 @@ class _WithdrawalDetailModalSheet extends StatelessWidget {
                     child: Text(
                       'إغلاق',
                       style: StarTheme.font(
-                        fontSize: 15,
+                        fontSize: 13.5,
                         fontWeight: FontWeight.w800,
-                        color: Colors.white,
+                        color: StarTheme.textDark,
                       ),
                     ),
                   ),
@@ -1112,6 +1367,61 @@ class _WithdrawalDetailModalSheet extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDetailActionButton({
+    required BuildContext context,
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: const Color(0xFFE2E8F0),
+                  width: 1.2,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.02),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Center(
+                child: Icon(
+                  icon,
+                  size: 20,
+                  color: StarTheme.primaryBerry,
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              style: StarTheme.font(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: const Color(0xFF0F172A),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -1126,7 +1436,7 @@ class _WithdrawalDetailModalSheet extends StatelessWidget {
   }) {
     Color valColor = StarTheme.textDark;
     if (emphasized) {
-      valColor = const Color(0xFFB20443);
+      valColor = const Color(0xFFA91919);
     }
     if (isStatus) {
       if (value == 'جاهز') valColor = const Color(0xFF16A34A);
@@ -1162,17 +1472,17 @@ class _WithdrawalDetailModalSheet extends StatelessWidget {
                   child: Text(
                     value,
                     textAlign: TextAlign.left,
-                    maxLines: 2,
+                    maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: StarTheme.font(
                       fontSize: emphasized ? 14 : 13,
-                      fontWeight: (emphasized || isStatus) ? FontWeight.w900 : FontWeight.w700,
+                      fontWeight: FontWeight.w900,
                       color: valColor,
                     ),
                   ),
                 ),
                 if (trailing != null) ...[
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 8),
                   trailing,
                 ],
               ],

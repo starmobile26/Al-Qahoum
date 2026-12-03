@@ -13,15 +13,23 @@ class LocalNetworkService {
   static final LocalNetworkService instance = LocalNetworkService._();
 
   FirebaseFirestore? _customFirestore;
-  FirebaseFirestore get _firestore => _customFirestore ?? FirebaseFirestore.instance;
+  FirebaseFirestore get _firestore =>
+      _customFirestore ?? FirebaseFirestore.instance;
 
-  static const String _cachedApprovedNetworksKey = 'cached_approved_local_networks_v1';
-  static const String _cachedApprovedNetworksTimeKey = 'cached_approved_local_networks_time_v1';
+  static const String _cachedApprovedNetworksKey =
+      'cached_approved_local_networks_v1';
+  static const String _cachedApprovedNetworksTimeKey =
+      'cached_approved_local_networks_time_v1';
 
   Stream<DocumentSnapshot<Map<String, dynamic>>?> watchMyNetwork(String uid) {
     if (uid.isEmpty) return Stream.value(null);
     try {
-      return _firestore.collection('users').doc(uid).collection('local_networks').doc(uid).snapshots();
+      return _firestore
+          .collection('users')
+          .doc(uid)
+          .collection('local_networks')
+          .doc(uid)
+          .snapshots();
     } catch (_) {
       return Stream.value(null);
     }
@@ -30,7 +38,12 @@ class LocalNetworkService {
   Future<Map<String, dynamic>?> getMyNetwork(String uid) async {
     if (uid.isEmpty) return null;
     try {
-      final doc = await _firestore.collection('users').doc(uid).collection('local_networks').doc(uid).get();
+      final doc = await _firestore
+          .collection('users')
+          .doc(uid)
+          .collection('local_networks')
+          .doc(uid)
+          .get();
       if (doc.exists && doc.data() != null) {
         return doc.data();
       }
@@ -43,9 +56,9 @@ class LocalNetworkService {
   Future<void> submitNetworkRequest({
     required String uid,
     required String networkName,
-    required String governorate,
     required String city,
-    required String neighborhood,
+    String governorate = '',
+    String neighborhood = '',
   }) async {
     final profile = await AuthService.instance.getCachedUserProfile();
     final ownerName = profile?['fullName'] ??
@@ -56,6 +69,13 @@ class LocalNetworkService {
         AuthService.instance.currentUser?.phoneNumber ??
         '';
 
+    final cleanGovernorate = governorate.trim();
+    final cleanCity = city.trim();
+    final cleanNeighborhood = neighborhood.trim();
+    final location = [cleanGovernorate, cleanCity, cleanNeighborhood]
+        .where((part) => part.isNotEmpty)
+        .join(' - ');
+
     final data = {
       'networkId': uid,
       'ownerUid': uid,
@@ -63,42 +83,55 @@ class LocalNetworkService {
       'ownerPhone': ownerPhone,
       'networkName': networkName.trim(),
       'name': networkName.trim(),
-      'governorate': governorate.trim(),
-      'city': city.trim(),
-      'neighborhood': neighborhood.trim(),
-      'location': '$governorate - $city - $neighborhood',
+      'governorate': cleanGovernorate,
+      'city': cleanCity,
+      'neighborhood': cleanNeighborhood,
+      'location': location,
       'status': 'pending', // 'pending' | 'approved' | 'rejected'
       'categories': <Map<String, dynamic>>[],
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     };
 
-    await _firestore.collection('users').doc(uid).collection('local_networks').doc(uid).set(data);
+    await _firestore
+        .collection('users')
+        .doc(uid)
+        .collection('local_networks')
+        .doc(uid)
+        .set(data);
 
     try {
-      final uri = Uri.parse('https://alqahoum2.vercel.app/api/webhook');
-      unawaited(http.post(
-        uri,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'action': 'admin_network_alert',
-          'title': 'طلب اعتماد شبكة جديدة',
-          'body': 'قدم $ownerName طلباً لاعتماد وتفعيل شبكة ($networkName)',
-          'networkName': networkName.trim(),
-          'ownerName': ownerName.trim(),
-          'userId': uid,
-        }),
-      ).timeout(const Duration(seconds: 4)).catchError((_) => http.Response('', 500)));
+      final uri = Uri.parse('https://wefaq2.vercel.app/api/webhook');
+      unawaited(http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'action': 'admin_network_alert',
+              'title': 'طلب اعتماد شبكة جديدة',
+              'body': 'قدم $ownerName طلباً لاعتماد وتفعيل شبكة ($networkName)',
+              'networkName': networkName.trim(),
+              'ownerName': ownerName.trim(),
+              'userId': uid,
+            }),
+          )
+          .timeout(const Duration(seconds: 4))
+          .catchError((_) => http.Response('', 500)));
     } catch (_) {}
   }
 
-  Future<void> addCategory(String uid, {
+  Future<void> addCategory(
+    String uid, {
     required String name,
     required num price,
     required String validity,
     String? notes,
   }) async {
-    final docRef = _firestore.collection('users').doc(uid).collection('local_networks').doc(uid);
+    final docRef = _firestore
+        .collection('users')
+        .doc(uid)
+        .collection('local_networks')
+        .doc(uid);
     final snap = await docRef.get();
     if (!snap.exists) return;
 
@@ -123,14 +156,19 @@ class LocalNetworkService {
     });
   }
 
-  Future<void> updateCategory(String uid, {
+  Future<void> updateCategory(
+    String uid, {
     required String categoryId,
     required String name,
     required num price,
     required String validity,
     required String notes,
   }) async {
-    final docRef = _firestore.collection('users').doc(uid).collection('local_networks').doc(uid);
+    final docRef = _firestore
+        .collection('users')
+        .doc(uid)
+        .collection('local_networks')
+        .doc(uid);
     final snap = await docRef.get();
     if (!snap.exists) return;
 
@@ -160,7 +198,11 @@ class LocalNetworkService {
   }
 
   Future<void> deleteCategory(String uid, String categoryId) async {
-    final docRef = _firestore.collection('users').doc(uid).collection('local_networks').doc(uid);
+    final docRef = _firestore
+        .collection('users')
+        .doc(uid)
+        .collection('local_networks')
+        .doc(uid);
     final snap = await docRef.get();
     if (!snap.exists) return;
 
@@ -178,15 +220,24 @@ class LocalNetworkService {
   }
 
   Future<void> updateSalesStatus(String uid, bool isPaused) async {
-    final docRef = _firestore.collection('users').doc(uid).collection('local_networks').doc(uid);
+    final docRef = _firestore
+        .collection('users')
+        .doc(uid)
+        .collection('local_networks')
+        .doc(uid);
     await docRef.update({
       'isSalesPaused': isPaused,
       'updatedAt': FieldValue.serverTimestamp(),
     });
   }
 
-  Future<void> updateNetworkInfo(String uid, {required String name, required String address}) async {
-    final docRef = _firestore.collection('users').doc(uid).collection('local_networks').doc(uid);
+  Future<void> updateNetworkInfo(String uid,
+      {required String name, required String address}) async {
+    final docRef = _firestore
+        .collection('users')
+        .doc(uid)
+        .collection('local_networks')
+        .doc(uid);
     final cleanName = name.trim();
     final cleanAddr = address.trim();
     await docRef.set({
@@ -212,7 +263,8 @@ class LocalNetworkService {
     try {
       final newDoc = _getCardsDocRef(uid);
       final newSnap = await newDoc.get();
-      if (!newSnap.exists || (newSnap.data()?['cards'] as List? ?? []).isEmpty) {
+      if (!newSnap.exists ||
+          (newSnap.data()?['cards'] as List? ?? []).isEmpty) {
         final legacyDoc = _firestore.collection('network_cards').doc(uid);
         final legacySnap = await legacyDoc.get();
         if (legacySnap.exists && legacySnap.data() != null) {
@@ -223,7 +275,8 @@ class LocalNetworkService {
               if (item is Map) {
                 final map = Map<String, dynamic>.from(item);
                 final no = (map['c'] ?? map['cardNo'])?.toString() ?? '';
-                final catId = (map['cat'] ?? map['categoryId'])?.toString() ?? '';
+                final catId =
+                    (map['cat'] ?? map['categoryId'])?.toString() ?? '';
                 final p = (map['p'] ?? map['price']) as num? ?? 0;
                 final isUsed = map['u'] == true || map['isUsed'] == true;
                 converted.add({
@@ -250,13 +303,15 @@ class LocalNetworkService {
     }
   }
 
-  Stream<DocumentSnapshot<Map<String, dynamic>>?> watchNetworkCards(String uid) {
+  Stream<DocumentSnapshot<Map<String, dynamic>>?> watchNetworkCards(
+      String uid) {
     if (uid.isEmpty) return Stream.value(null);
     _migrateLegacyCardsIfNeeded(uid);
     return _getCardsDocRef(uid).snapshots();
   }
 
-  Future<int> addCards(String uid, {
+  Future<int> addCards(
+    String uid, {
     required String categoryId,
     required String categoryName,
     required num price,
@@ -275,7 +330,8 @@ class LocalNetworkService {
       }
     }
 
-    final existingNos = cards.map((c) => (c['c'] ?? c['cardNo'])?.toString()).toSet();
+    final existingNos =
+        cards.map((c) => (c['c'] ?? c['cardNo'])?.toString()).toSet();
     int addedCount = 0;
 
     for (final rawNo in cardNumbers) {
@@ -314,7 +370,12 @@ class LocalNetworkService {
     }, SetOptions(merge: true));
 
     try {
-      await _firestore.collection('users').doc(uid).collection('local_networks').doc(uid).update({
+      await _firestore
+          .collection('users')
+          .doc(uid)
+          .collection('local_networks')
+          .doc(uid)
+          .update({
         'updatedAt': FieldValue.serverTimestamp(),
       });
     } catch (_) {}
@@ -340,7 +401,8 @@ class LocalNetworkService {
     }, SetOptions(merge: true));
   }
 
-  Future<List<StarMobileNetwork>> getApprovedNetworks({bool forceRefresh = false}) async {
+  Future<List<StarMobileNetwork>> getApprovedNetworks(
+      {bool forceRefresh = false}) async {
     final prefs = await SharedPreferences.getInstance();
 
     if (!forceRefresh) {
@@ -353,7 +415,8 @@ class LocalNetworkService {
           try {
             final List decoded = jsonDecode(cachedJson);
             return decoded
-                .map((item) => StarMobileNetwork.fromJson(Map<String, dynamic>.from(item)))
+                .map((item) =>
+                    StarMobileNetwork.fromJson(Map<String, dynamic>.from(item)))
                 .toList();
           } catch (_) {}
         }
@@ -376,10 +439,12 @@ class LocalNetworkService {
           if (data['city'] != null && data['city'].toString().isNotEmpty) {
             areas.add(data['city'].toString());
           }
-          if (data['governorate'] != null && data['governorate'].toString().isNotEmpty) {
+          if (data['governorate'] != null &&
+              data['governorate'].toString().isNotEmpty) {
             areas.add(data['governorate'].toString());
           }
-          if (data['neighborhood'] != null && data['neighborhood'].toString().isNotEmpty) {
+          if (data['neighborhood'] != null &&
+              data['neighborhood'].toString().isNotEmpty) {
             areas.add(data['neighborhood'].toString());
           }
 
@@ -413,7 +478,10 @@ class LocalNetworkService {
 
   Stream<List<StarMobileNetwork>> watchApprovedNetworks() {
     try {
-      return _firestore.collectionGroup('local_networks').snapshots().map((query) {
+      return _firestore
+          .collectionGroup('local_networks')
+          .snapshots()
+          .map((query) {
         const allowedStatuses = {'approved', 'مقبول', 'ناجحة', 'موافق', 'نشطة'};
         final List<StarMobileNetwork> networks = [];
         for (final doc in query.docs) {
@@ -427,10 +495,12 @@ class LocalNetworkService {
             if (data['city'] != null && data['city'].toString().isNotEmpty) {
               areas.add(data['city'].toString());
             }
-            if (data['governorate'] != null && data['governorate'].toString().isNotEmpty) {
+            if (data['governorate'] != null &&
+                data['governorate'].toString().isNotEmpty) {
               areas.add(data['governorate'].toString());
             }
-            if (data['neighborhood'] != null && data['neighborhood'].toString().isNotEmpty) {
+            if (data['neighborhood'] != null &&
+                data['neighborhood'].toString().isNotEmpty) {
               areas.add(data['neighborhood'].toString());
             }
 
@@ -452,13 +522,20 @@ class LocalNetworkService {
     }
   }
 
-  Future<List<StarMobileCardClass>> getLocalNetworkCardClasses(String networkDocId) async {
+  Future<List<StarMobileCardClass>> getLocalNetworkCardClasses(
+      String networkDocId) async {
     final cleanId = networkDocId.replaceFirst('local_', '');
     try {
-      final doc = await _firestore.collection('users').doc(cleanId).collection('local_networks').doc(cleanId).get();
+      final doc = await _firestore
+          .collection('users')
+          .doc(cleanId)
+          .collection('local_networks')
+          .doc(cleanId)
+          .get();
       if (!doc.exists) return [];
       if (doc.data()?['isSalesPaused'] == true) {
-        throw StateError('مبيعات الكروت لهذه الشبكة متوقفة حالياً من قبل إدارة الشبكة.');
+        throw StateError(
+            'مبيعات الكروت لهذه الشبكة متوقفة حالياً من قبل إدارة الشبكة.');
       }
       final categories = doc.data()?['categories'] as List? ?? [];
       return categories.map((cat) {
@@ -482,9 +559,15 @@ class LocalNetworkService {
     required String classId,
   }) async {
     final cleanId = networkId.replaceFirst('local_', '');
-    final netDoc = await _firestore.collection('users').doc(cleanId).collection('local_networks').doc(cleanId).get();
+    final netDoc = await _firestore
+        .collection('users')
+        .doc(cleanId)
+        .collection('local_networks')
+        .doc(cleanId)
+        .get();
     if (netDoc.exists && netDoc.data()?['isSalesPaused'] == true) {
-      throw StateError('مبيعات الكروت لهذه الشبكة متوقفة حالياً من قبل إدارة الشبكة.');
+      throw StateError(
+          'مبيعات الكروت لهذه الشبكة متوقفة حالياً من قبل إدارة الشبكة.');
     }
     await _migrateLegacyCardsIfNeeded(cleanId);
 
@@ -495,9 +578,8 @@ class LocalNetworkService {
     }
 
     final rawCards = snap.data()?['cards'] as List? ?? [];
-    final List<Map<String, dynamic>> cards = rawCards
-        .map((c) => Map<String, dynamic>.from(c as Map))
-        .toList();
+    final List<Map<String, dynamic>> cards =
+        rawCards.map((c) => Map<String, dynamic>.from(c as Map)).toList();
 
     final cardIndex = cards.indexWhere(
       (c) {
@@ -524,7 +606,12 @@ class LocalNetworkService {
     }, SetOptions(merge: true));
 
     try {
-      await _firestore.collection('users').doc(cleanId).collection('local_networks').doc(cleanId).update({
+      await _firestore
+          .collection('users')
+          .doc(cleanId)
+          .collection('local_networks')
+          .doc(cleanId)
+          .update({
         'updatedAt': FieldValue.serverTimestamp(),
       });
     } catch (_) {}
@@ -624,7 +711,8 @@ class LocalNetworkService {
       final creditedCardNos = <String>{};
       for (final h in historyList) {
         if (h['type'] == 'network_deposit' ||
-            '${h['t'] ?? h['transactionType'] ?? ''}'.contains('إيداع رصيد الشبكة')) {
+            '${h['t'] ?? h['transactionType'] ?? ''}'
+                .contains('إيداع رصيد الشبكة')) {
           final cardNo = (h['card'] ?? h['cardNumber'] ?? h['id'])?.toString();
           if (cardNo != null && cardNo.isNotEmpty) {
             creditedCardNos.add(cardNo);
@@ -635,7 +723,8 @@ class LocalNetworkService {
       final uncreditedCards = soldCards.where((c) {
         final cardNo = (c['c'] ?? c['cardNo'] ?? '').toString();
         final opId = (c['soldAt'] ?? '').toString();
-        return !creditedCardNos.contains(cardNo) && !creditedCardNos.contains(opId);
+        return !creditedCardNos.contains(cardNo) &&
+            !creditedCardNos.contains(opId);
       }).toList();
 
       if (uncreditedCards.isEmpty) return;
@@ -646,9 +735,11 @@ class LocalNetworkService {
       for (final card in uncreditedCards) {
         final price = (card['p'] ?? card['price']) as num? ?? 0;
         final double net = price.toDouble() * 0.90;
-        final className = (card['categoryName'] ?? card['cat'] ?? 'كرت شبكة').toString();
+        final className =
+            (card['categoryName'] ?? card['cat'] ?? 'كرت شبكة').toString();
         final cardNo = (card['c'] ?? card['cardNo'] ?? '').toString();
-        final soldDate = (card['soldAt'] ?? DateTime.now().toIso8601String()).toString();
+        final soldDate =
+            (card['soldAt'] ?? DateTime.now().toIso8601String()).toString();
         final opId = (10000000 + Random().nextInt(90000000)).toString();
 
         totalNetToAdd += net;
@@ -676,7 +767,8 @@ class LocalNetworkService {
         await _firestore.runTransaction((tx) async {
           final ownerSnap = await tx.get(ownerRef);
           if (!ownerSnap.exists) return;
-          final double curBal = (ownerSnap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
+          final double curBal =
+              (ownerSnap.data()?['balance'] as num?)?.toDouble() ?? 0.0;
           final double newBal = curBal + totalNetToAdd;
 
           tx.update(ownerRef, {

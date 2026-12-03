@@ -1,3 +1,5 @@
+import 'package:myapp/services/app_config_service.dart';
+
 class AdenNetOffer {
   final String offerId;
   final String offerName;
@@ -16,45 +18,19 @@ class AdenNetOffer {
   });
 }
 
-const List<AdenNetOffer> kAdenNetOffers = [
-  AdenNetOffer(
-    offerId: '20gb',
-    offerName: 'عدن نت 20 جيجا',
-    price: 3000,
-    data: '20 GB',
-    validity: 'شهر',
-    num: '3000',
-  ),
-  AdenNetOffer(
-    offerId: '40gb',
-    offerName: 'عدن نت 40 جيجا',
-    price: 6000,
-    data: '40 GB',
-    validity: 'شهر',
-    num: '6000',
-  ),
-  AdenNetOffer(
-    offerId: '60gb',
-    offerName: 'عدن نت 60 جيجا',
-    price: 9000,
-    data: '60 GB',
-    validity: 'شهر',
-    num: '9000',
-  ),
-  AdenNetOffer(
-    offerId: '80gb',
-    offerName: 'عدن نت 80 جيجا',
-    price: 12000,
-    data: '80 GB',
-    validity: 'شهر',
-    num: '12000',
-  ),
-  AdenNetOffer(
-    offerId: '120gb',
-    offerName: 'عدن نت 120 جيجا (تجارية)',
-    price: 30000,
-    data: '120 GB',
-    validity: 'شهر',
-    num: '30000',
-  ),
-];
+const List<AdenNetOffer> kAdenNetOffers = [];
+
+List<AdenNetOffer> getDynamicAdenNetOffers() {
+  final raw = AppConfigService.instance.getCatalogSection('aden_net', 'offers');
+  return raw.map((o) {
+    final code = (o['offerId'] ?? o['code'] ?? '').toString();
+    return AdenNetOffer(
+      offerId: code,
+      offerName: (o['offerName'] ?? o['name'] ?? '').toString(),
+      price: int.tryParse((o['price'] ?? '0').toString()) ?? 0,
+      data: (o['data'] ?? '-').toString(),
+      validity: (o['validity'] ?? 'شهر').toString(),
+      num: (o['num'] ?? o['price'] ?? code).toString(),
+    );
+  }).toList();
+}

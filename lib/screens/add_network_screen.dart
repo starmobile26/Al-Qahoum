@@ -3,13 +3,14 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
+import 'package:myapp/services/app_config_service.dart';
 import 'package:myapp/services/auth_service.dart';
 import 'package:myapp/services/local_network_service.dart';
 import 'package:myapp/services/notification_service.dart';
 import 'package:myapp/screens/network_withdrawals_screen.dart';
+import 'package:myapp/screens/Settings/order_review_dialog.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:myapp/theme/star_theme.dart';
-import 'package:myapp/utils/yemen_locations.dart';
 import 'package:myapp/utils/app_loading_overlay.dart';
 import 'package:myapp/utils/app_toast.dart';
 
@@ -24,10 +25,7 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
     with SingleTickerProviderStateMixin {
   final _formKey = GlobalKey<FormState>();
   final _networkNameController = TextEditingController();
-  final _neighborhoodController = TextEditingController();
-
-  String? _selectedGovernorate;
-  String? _selectedCity;
+  final _cityController = TextEditingController();
   bool _isSubmitting = false;
 
   late TabController _dashboardTabController;
@@ -56,7 +54,7 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
   @override
   void dispose() {
     _networkNameController.dispose();
-    _neighborhoodController.dispose();
+    _cityController.dispose();
     _searchCardController.dispose();
     _dashboardTabController.dispose();
     super.dispose();
@@ -78,97 +76,62 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
     } catch (_) {}
   }
 
-  Future<void> _openLocationPicker({required bool isGovernorate}) async {
-    final items = isGovernorate
-        ? yemenGovernorates.keys.toList()
-        : (_selectedGovernorate != null &&
-                yemenGovernorates[_selectedGovernorate] != null
-            ? yemenGovernorates[_selectedGovernorate]!.toSet().toList()
-            : <String>[]);
-
-    if (!isGovernorate && _selectedGovernorate == null) {
-      AppToast.show(context, 'يرجى اختيار المحافظة أولاً', isError: true);
-      return;
-    }
-
-    final selected = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => _LocationPickerSheet(
-        title: isGovernorate ? 'اختر المحافظة' : 'اختر المدينة',
-        items: items,
-        currentValue: isGovernorate ? _selectedGovernorate : _selectedCity,
-      ),
-    );
-
-    if (selected != null && mounted) {
-      setState(() {
-        if (isGovernorate) {
-          if (_selectedGovernorate != selected) {
-            _selectedGovernorate = selected;
-            _selectedCity = null;
-          }
-        } else {
-          _selectedCity = selected;
-        }
-      });
-    }
-  }
-
   Future<void> _handleInitialSubmit(String uid) async {
-    if (!_formKey.currentState!.validate()) return;
-    if (_selectedGovernorate == null || _selectedCity == null) {
-      AppToast.show(context, 'يرجى اختيار المحافظة والمدينة', isError: true);
+    if (!AppConfigService.instance
+        .ensureServiceAvailable(context, 'add_network')) {
       return;
     }
+    if (!_formKey.currentState!.validate()) return;
 
     final networkName = _networkNameController.text.trim();
-    final governorate = _selectedGovernorate!;
-    final city = _selectedCity!;
-    final neighborhood = _neighborhoodController.text.trim();
+    final city = _cityController.text.trim();
 
-    final confirmed = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      barrierColor: const Color(0x99000000),
-      builder: (ctx) => _NetworkConfirmationSheet(
-        networkName: networkName,
-        governorate: governorate,
-        city: city,
-        neighborhood: neighborhood,
-        cost: '0 ر.ي (مجاناً)',
-        onCancel: () => Navigator.pop(ctx, false),
-        onConfirm: () => Navigator.pop(ctx, true),
+    await OrderReviewDialog.show(
+      context,
+      serviceName: networkName,
+      categoryName: city,
+      targetValue: 'إضافة شبكة',
+      amount: '0',
+      rateDisplay: '0',
+      totalCost: 0,
+      serviceHeader: 'اسم الشبكة',
+      categoryHeader: 'المدينة',
+      targetHeader: 'الطلب',
+      amountHeader: 'المبلغ',
+      rateHeader: 'النسبة',
+      costHeader: 'التكلفة',
+      showSmsButton: false,
+      compactMode: true,
+      onConfirm: () => unawaited(
+        _submitNetworkRequest(uid: uid, networkName: networkName, city: city),
       ),
     );
+  }
 
-    if (confirmed == true && mounted) {
-      setState(() => _isSubmitting = true);
-      AppLoadingOverlay.show(context, message: 'جاري تقديم الطلب...');
-      try {
-        await LocalNetworkService.instance.submitNetworkRequest(
-          uid: uid,
-          networkName: networkName,
-          governorate: governorate,
-          city: city,
-          neighborhood: neighborhood,
-        );
-        if (mounted) {
-          AppLoadingOverlay.hide(context);
-          setState(() => _isSubmitting = false);
-          _showSuccessDialog();
-        }
-      } catch (e) {
-        if (mounted) {
-          AppLoadingOverlay.hide(context);
-          setState(() => _isSubmitting = false);
-          AppToast.show(context, 'حدث خطأ أثناء تقديم الطلب: $e', isError: true);
-        }
+  Future<void> _submitNetworkRequest({
+    required String uid,
+    required String networkName,
+    required String city,
+  }) async {
+    if (!mounted) return;
+    setState(() => _isSubmitting = true);
+    AppLoadingOverlay.show(context, message: 'جاري تقديم الطلب...');
+    try {
+      await LocalNetworkService.instance.submitNetworkRequest(
+        uid: uid,
+        networkName: networkName,
+        city: city,
+      );
+      if (mounted) {
+        AppLoadingOverlay.hide(context);
+        setState(() => _isSubmitting = false);
+        _showSuccessDialog();
+      }
+    } catch (e) {
+      if (mounted) {
+        AppLoadingOverlay.hide(context);
+        setState(() => _isSubmitting = false);
+        AppToast.show(context, 'حدث خطأ أثناء تقديم الطلب: $e', isError: true);
       }
     }
   }
@@ -385,7 +348,6 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
               ),
             ),
             const SizedBox(height: 24),
-
             Text(
               'معلومات الشبكة',
               style: StarTheme.font(
@@ -395,7 +357,6 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
               ),
             ),
             const SizedBox(height: 12),
-
             _buildFieldLabel('اسم الشبكة *'),
             TextFormField(
               controller: _networkNameController,
@@ -408,38 +369,18 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
                   : null,
             ),
             const SizedBox(height: 16),
-
-            _buildFieldLabel('المحافظة *'),
-            _buildSelectorTile(
-              text: _selectedGovernorate ?? 'اختر المحافظة',
-              isSelected: _selectedGovernorate != null,
-              onTap: () => _openLocationPicker(isGovernorate: true),
-              icon: Icons.map_outlined,
-            ),
-            const SizedBox(height: 16),
-
-            _buildFieldLabel('المدينة / المديرية *'),
-            _buildSelectorTile(
-              text: _selectedCity ?? 'اختر المدينة',
-              isSelected: _selectedCity != null,
-              onTap: () => _openLocationPicker(isGovernorate: false),
-              icon: Icons.location_city_rounded,
-            ),
-            const SizedBox(height: 16),
-
-            _buildFieldLabel('الحي / الحارة (كتابة يدوية) *'),
+            _buildFieldLabel('المدينة *'),
             TextFormField(
-              controller: _neighborhoodController,
+              controller: _cityController,
               decoration: _inputDecoration(
-                hint: 'اكتب الحي (مثال: حي السلام - جوار مسجد التقوى)',
+                hint: 'اكتب اسم المدينة',
                 icon: Icons.signpost_outlined,
               ),
               validator: (v) => (v == null || v.trim().isEmpty)
-                  ? 'يرجى كتابة اسم الحي'
+                  ? 'يرجى كتابة اسم المدينة'
                   : null,
             ),
             const SizedBox(height: 32),
-
             SizedBox(
               width: double.infinity,
               height: 52,
@@ -518,7 +459,6 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
             ),
           ),
           const SizedBox(height: 28),
-
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(18),
@@ -556,7 +496,7 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
-                        'قيد الانتظار ⏳',
+                        'قيد الانتظار',
                         style: StarTheme.font(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
@@ -664,9 +604,9 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
                   decoration: BoxDecoration(
                     gradient: const LinearGradient(
                       colors: [
-                        Color(0xFFD4145A),
-                        Color(0xFFB20443),
-                        Color(0xFF7A002C),
+                        Color(0xFFC42D2D),
+                        Color(0xFFA91919),
+                        Color(0xFF7D1111),
                       ],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
@@ -678,7 +618,7 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: const Color(0xFFB20443).withValues(alpha: 0.35),
+                        color: const Color(0xFFA91919).withValues(alpha: 0.35),
                         blurRadius: 18,
                         offset: const Offset(0, 6),
                       ),
@@ -705,7 +645,6 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
                             ),
                           ),
                           const SizedBox(width: 14),
-
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -745,7 +684,6 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
                               ],
                             ),
                           ),
-
                           Material(
                             color: Colors.transparent,
                             child: InkWell(
@@ -783,14 +721,12 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
                           ),
                         ],
                       ),
-
                       const SizedBox(height: 14),
                       Container(
                         height: 1,
                         color: Colors.white.withValues(alpha: 0.15),
                       ),
                       const SizedBox(height: 10),
-
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -846,7 +782,6 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
                     ],
                   ),
                 ),
-
                 Padding(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
@@ -893,13 +828,12 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
                         value: '${categories.length}',
                         icon: Icons.layers_rounded,
                         accentColor: StarTheme.primaryBerry,
-                        bgColor: const Color(0xFFFDF2F8),
+                        bgColor: const Color(0xFFFEF2F2),
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 10),
-
                 Container(
                   margin: const EdgeInsets.symmetric(horizontal: 16),
                   decoration: BoxDecoration(
@@ -947,7 +881,6 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
                   ),
                 ),
                 const SizedBox(height: 6),
-
                 Expanded(
                   child: TabBarView(
                     controller: _dashboardTabController,
@@ -1048,7 +981,6 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
           ),
         ),
         const SizedBox(height: 12),
-
         Container(
           decoration: BoxDecoration(
             color: Colors.white,
@@ -1076,7 +1008,6 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
           ),
         ),
         const SizedBox(height: 10),
-
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           physics: const BouncingScrollPhysics(),
@@ -1100,7 +1031,6 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
           ),
         ),
         const SizedBox(height: 12),
-
         if (filteredCards.isEmpty)
           Container(
             padding: const EdgeInsets.all(32),
@@ -1191,7 +1121,6 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
                     ),
                   ),
                   const SizedBox(width: 12),
-
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1261,7 +1190,6 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
                       ],
                     ),
                   ),
-
                   Container(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
@@ -1287,7 +1215,6 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
                       ),
                     ),
                   ),
-
                   if (!isUsed) ...[
                     const SizedBox(width: 6),
                     IconButton(
@@ -1482,7 +1409,6 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
                         ),
                       ),
                       const SizedBox(width: 14),
-
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1550,29 +1476,29 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
                           ],
                         ),
                       ),
-
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           IconButton(
-                            icon: const Icon(Icons.edit_rounded, color: StarTheme.primaryBerry, size: 20),
+                            icon: const Icon(Icons.edit_rounded,
+                                color: StarTheme.primaryBerry, size: 20),
                             tooltip: 'تعديل الفئة',
                             onPressed: () => _showEditCategorySheet(uid, cat),
                           ),
                           IconButton(
-                            icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFE11D48), size: 20),
+                            icon: const Icon(Icons.delete_outline_rounded,
+                                color: Color(0xFFE11D48), size: 20),
                             tooltip: 'حذف الفئة',
-                            onPressed: () => _confirmDeleteCategory(uid, catId, name),
+                            onPressed: () =>
+                                _confirmDeleteCategory(uid, catId, name),
                           ),
                         ],
                       ),
                     ],
                   ),
-
                   const SizedBox(height: 12),
                   Container(height: 1, color: const Color(0xFFF1F5F9)),
                   const SizedBox(height: 10),
-
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -1714,7 +1640,6 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
           ),
         ),
         const SizedBox(height: 18),
-
         Text(
           'فئات الكروت المباعة (اضغط على الفئة للاستعراض)',
           style: StarTheme.font(
@@ -1724,7 +1649,6 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
           ),
         ),
         const SizedBox(height: 10),
-
         if (soldCards.isEmpty)
           Container(
             padding: const EdgeInsets.all(32),
@@ -1962,9 +1886,7 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
       String uid, Map<String, dynamic> networkData, bool isSalesPaused) {
     final networkName =
         networkData['networkName'] ?? networkData['name'] ?? 'شبكتي';
-    final governorate = networkData['governorate'] ?? '';
     final city = networkData['city'] ?? '';
-    final neighborhood = networkData['neighborhood'] ?? '';
     final ownerName = networkData['ownerName'] ?? '';
 
     return ListView(
@@ -2051,7 +1973,6 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
           ),
         ),
         const SizedBox(height: 14),
-
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -2072,11 +1993,7 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
               const SizedBox(height: 12),
               _buildInfoRow('اسم الشبكة', networkName),
               const Divider(height: 18, color: Color(0xFFF1F5F9)),
-              _buildInfoRow('المحافظة', governorate),
-              const Divider(height: 18, color: Color(0xFFF1F5F9)),
               _buildInfoRow('المدينة / المديرية', city),
-              const Divider(height: 18, color: Color(0xFFF1F5F9)),
-              _buildInfoRow('الحي / الحارة', neighborhood),
               const Divider(height: 18, color: Color(0xFFF1F5F9)),
               _buildInfoRow('اسم المالك',
                   ownerName.isNotEmpty ? ownerName : 'مالك الشبكة'),
@@ -2317,7 +2234,8 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
                     final newName = nameCtrl.text.trim();
                     final newAddress = addressCtrl.text.trim();
                     if (newName.isEmpty) {
-                      AppToast.show(context, 'يرجى إدخال اسم الشبكة', isError: true);
+                      AppToast.show(context, 'يرجى إدخال اسم الشبكة',
+                          isError: true);
                       return;
                     }
                     Navigator.pop(ctx);
@@ -2332,7 +2250,8 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
                       }
                     } catch (e) {
                       if (mounted) {
-                        AppToast.show(context, 'فشل تحديث البيانات: $e', isError: true);
+                        AppToast.show(context, 'فشل تحديث البيانات: $e',
+                            isError: true);
                       }
                     }
                   },
@@ -2429,7 +2348,10 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
                     final price = num.tryParse(priceCtrl.text.trim()) ?? 0;
                     final validity = validityCtrl.text.trim();
                     final downloadCapacity = notesCtrl.text.trim();
-                    if (name.isEmpty || price <= 0 || validity.isEmpty || downloadCapacity.isEmpty) {
+                    if (name.isEmpty ||
+                        price <= 0 ||
+                        validity.isEmpty ||
+                        downloadCapacity.isEmpty) {
                       AppToast.show(
                         context,
                         'يرجى ملء جميع الحقول (اسم الفئة، السعر، الصلاحية، وسعة التحميل)',
@@ -2459,10 +2381,14 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
 
   void _showEditCategorySheet(String uid, Map<String, dynamic> category) {
     final catId = (category['id'] ?? '').toString();
-    final nameCtrl = TextEditingController(text: (category['name'] ?? '').toString());
-    final priceCtrl = TextEditingController(text: (category['price'] ?? '').toString());
-    final validityCtrl = TextEditingController(text: (category['validity'] ?? '').toString());
-    final notesCtrl = TextEditingController(text: (category['notes'] ?? '').toString());
+    final nameCtrl =
+        TextEditingController(text: (category['name'] ?? '').toString());
+    final priceCtrl =
+        TextEditingController(text: (category['price'] ?? '').toString());
+    final validityCtrl =
+        TextEditingController(text: (category['validity'] ?? '').toString());
+    final notesCtrl =
+        TextEditingController(text: (category['notes'] ?? '').toString());
 
     showModalBottomSheet(
       context: context,
@@ -2497,7 +2423,8 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
               const SizedBox(height: 16),
               Text(
                 'تعديل فئة الكرت',
-                style: StarTheme.font(fontSize: 17, fontWeight: FontWeight.w900),
+                style:
+                    StarTheme.font(fontSize: 17, fontWeight: FontWeight.w900),
               ),
               const SizedBox(height: 14),
               _buildFieldLabel('اسم الفئة'),
@@ -2531,14 +2458,18 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
                 child: FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: StarTheme.primaryBerry,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
                   ),
                   onPressed: () async {
                     final name = nameCtrl.text.trim();
                     final price = num.tryParse(priceCtrl.text.trim()) ?? 0;
                     final validity = validityCtrl.text.trim();
                     final downloadCapacity = notesCtrl.text.trim();
-                    if (name.isEmpty || price <= 0 || validity.isEmpty || downloadCapacity.isEmpty) {
+                    if (name.isEmpty ||
+                        price <= 0 ||
+                        validity.isEmpty ||
+                        downloadCapacity.isEmpty) {
                       AppToast.show(
                         context,
                         'يرجى ملء جميع الحقول (اسم الفئة، السعر، الصلاحية، وسعة التحميل)',
@@ -2559,7 +2490,8 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
                       AppToast.show(context, 'تم تحديث الفئة بنجاح');
                     }
                   },
-                  child: Text('حفظ التعديلات', style: StarTheme.font(fontWeight: FontWeight.bold)),
+                  child: Text('حفظ التعديلات',
+                      style: StarTheme.font(fontWeight: FontWeight.bold)),
                 ),
               ),
             ],
@@ -2788,53 +2720,6 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
     );
   }
 
-  Widget _buildSelectorTile({
-    required String text,
-    required bool isSelected,
-    required VoidCallback onTap,
-    required IconData icon,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color:
-                isSelected ? StarTheme.primaryBerry : const Color(0xFFE2E8F0),
-            width: isSelected ? 1.5 : 1.0,
-          ),
-        ),
-        child: Row(
-          children: [
-            Icon(icon,
-                color: isSelected
-                    ? StarTheme.primaryBerry
-                    : const Color(0xFF64748B),
-                size: 20),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                text,
-                style: StarTheme.font(
-                  fontSize: 13.5,
-                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                  color:
-                      isSelected ? StarTheme.textDark : const Color(0xFF94A3B8),
-                ),
-              ),
-            ),
-            const Icon(Icons.keyboard_arrow_down_rounded,
-                color: Color(0xFF64748B)),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildInfoRow(String label, String value) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2852,292 +2737,6 @@ class _AddNetworkScreenState extends State<AddNetworkScreen>
           ),
         ),
       ],
-    );
-  }
-}
-
-class _NetworkConfirmationSheet extends StatelessWidget {
-  final String networkName;
-  final String governorate;
-  final String city;
-  final String neighborhood;
-  final String cost;
-  final VoidCallback onCancel;
-  final VoidCallback onConfirm;
-
-  const _NetworkConfirmationSheet({
-    required this.networkName,
-    required this.governorate,
-    required this.city,
-    required this.neighborhood,
-    required this.cost,
-    required this.onCancel,
-    required this.onConfirm,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: SafeArea(
-        top: false,
-        child: Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
-            boxShadow: [
-              BoxShadow(
-                color: Color(0x26000000),
-                blurRadius: 20,
-                offset: Offset(0, -4),
-              ),
-            ],
-          ),
-          padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Center(
-                child: Container(
-                  width: 44,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.grey[300],
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-
-              Container(
-                width: 60,
-                height: 60,
-                decoration: BoxDecoration(
-                  color: StarTheme.primaryBerry.withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.cell_tower_rounded,
-                  color: StarTheme.primaryBerry,
-                  size: 32,
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              Text(
-                'تأكيد الطلب',
-                style: StarTheme.font(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w900,
-                  color: StarTheme.textDark,
-                ),
-              ),
-              const SizedBox(height: 18),
-
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: Column(
-                  children: [
-                    _buildRow('اسم الشبكة', networkName),
-                    const Divider(height: 18, color: Color(0xFFE2E8F0)),
-                    _buildRow('المحافظة', governorate),
-                    const Divider(height: 18, color: Color(0xFFE2E8F0)),
-                    _buildRow('المدينة / المديرية', city),
-                    const Divider(height: 18, color: Color(0xFFE2E8F0)),
-                    _buildRow('الحي / الحارة', neighborhood),
-                    const Divider(height: 18, color: Color(0xFFE2E8F0)),
-                    _buildRow('التكلفة', cost, isHighlight: true),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
-
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: StarTheme.textDark,
-                        minimumSize: const Size.fromHeight(50),
-                        side: const BorderSide(color: Color(0xFFCBD5E1)),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14)),
-                      ),
-                      onPressed: onCancel,
-                      child: Text('إلغاء',
-                          style: StarTheme.font(
-                              fontWeight: FontWeight.bold, fontSize: 14)),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: StarTheme.primaryBerry,
-                        minimumSize: const Size.fromHeight(50),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14)),
-                      ),
-                      onPressed: onConfirm,
-                      child: Text('تأكيد الطلب',
-                          style: StarTheme.font(
-                              fontWeight: FontWeight.bold, fontSize: 14)),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildRow(String label, String value, {bool isHighlight = false}) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(label,
-            style: StarTheme.font(fontSize: 13, color: StarTheme.textMuted)),
-        Flexible(
-          child: Text(
-            value,
-            style: StarTheme.font(
-              fontSize: isHighlight ? 14.5 : 13.5,
-              fontWeight: FontWeight.bold,
-              color: isHighlight ? const Color(0xFF059669) : StarTheme.textDark,
-            ),
-            textAlign: TextAlign.end,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _LocationPickerSheet extends StatefulWidget {
-  final String title;
-  final List<String> items;
-  final String? currentValue;
-
-  const _LocationPickerSheet({
-    required this.title,
-    required this.items,
-    this.currentValue,
-  });
-
-  @override
-  State<_LocationPickerSheet> createState() => _LocationPickerSheetState();
-}
-
-class _LocationPickerSheetState extends State<_LocationPickerSheet> {
-  final _searchController = TextEditingController();
-  late List<String> _filtered;
-
-  @override
-  void initState() {
-    super.initState();
-    _filtered = widget.items;
-    _searchController.addListener(_onSearch);
-  }
-
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
-  }
-
-  void _onSearch() {
-    final query = _searchController.text.trim().toLowerCase();
-    setState(() {
-      if (query.isEmpty) {
-        _filtered = widget.items;
-      } else {
-        _filtered =
-            widget.items.where((i) => i.toLowerCase().contains(query)).toList();
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: SafeArea(
-        child: Container(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(context).size.height * 0.7,
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-          child: Column(
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.grey[300],
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                widget.title,
-                style:
-                    StarTheme.font(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _searchController,
-                decoration: InputDecoration(
-                  hintText: 'بحث...',
-                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Expanded(
-                child: ListView.builder(
-                  itemCount: _filtered.length,
-                  itemBuilder: (ctx, idx) {
-                    final item = _filtered[idx];
-                    final isSelected = item == widget.currentValue;
-                    return ListTile(
-                      title: Text(
-                        item,
-                        style: StarTheme.font(
-                          fontWeight:
-                              isSelected ? FontWeight.bold : FontWeight.normal,
-                          color: isSelected
-                              ? StarTheme.primaryBerry
-                              : StarTheme.textDark,
-                        ),
-                      ),
-                      trailing: isSelected
-                          ? const Icon(Icons.check_rounded,
-                              color: StarTheme.primaryBerry)
-                          : null,
-                      onTap: () => Navigator.pop(ctx, item),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

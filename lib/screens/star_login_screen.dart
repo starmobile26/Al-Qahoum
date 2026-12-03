@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:myapp/screens/device_verification_screen.dart';
 import 'package:myapp/screens/star_forgot_password_screen.dart';
 import 'package:myapp/screens/star_signup_screen.dart';
 import 'package:myapp/services/auth_service.dart';
@@ -165,6 +166,8 @@ class _StarLoginScreenState extends State<StarLoginScreen>
           emailOrPhone: emailOrPhone,
           password: creds['password']!,
         );
+      } on DeviceVerificationRequiredException {
+        rethrow;
       } catch (_) {
         if (emailOrPhone != creds['user']!) {
           await AuthService.instance.signIn(
@@ -176,6 +179,18 @@ class _StarLoginScreenState extends State<StarLoginScreen>
         }
       }
       AppLoadingOverlay.hide();
+      if (mounted && AuthService.instance.isLoggedIn) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
+    } on DeviceVerificationRequiredException catch (e) {
+      AppLoadingOverlay.hide();
+      if (mounted) {
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => DeviceVerificationScreen(details: e.details),
+          ),
+        );
+      }
     } catch (error) {
       AppLoadingOverlay.hide();
       if (mounted) AppErrorDialog.show(context, _loginErrorMessage(error));
@@ -198,7 +213,15 @@ class _StarLoginScreenState extends State<StarLoginScreen>
     if (phone.isEmpty || password.isEmpty) {
       if (mounted) {
         AppErrorDialog.show(
-            context, 'أدخل رقم الهاتف أو رقم الحساب وكلمة المرور.');
+            context, 'أدخل رقم الجوال وكلمة المرور.');
+      }
+      return;
+    }
+
+    if (!RegExp(r'^7\d{8}$').hasMatch(phone)) {
+      if (mounted) {
+        AppErrorDialog.show(
+            context, 'رقم الجوال يجب أن يبدأ بـ 7 ويتكون من 9 أرقام فقط.');
       }
       return;
     }
@@ -230,6 +253,18 @@ class _StarLoginScreenState extends State<StarLoginScreen>
         );
       }
       AppLoadingOverlay.hide();
+      if (mounted && AuthService.instance.isLoggedIn) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
+    } on DeviceVerificationRequiredException catch (e) {
+      AppLoadingOverlay.hide();
+      if (mounted) {
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => DeviceVerificationScreen(details: e.details),
+          ),
+        );
+      }
     } catch (error) {
       AppLoadingOverlay.hide();
       if (mounted) AppErrorDialog.show(context, _loginErrorMessage(error));
@@ -367,7 +402,18 @@ class _StarLoginScreenState extends State<StarLoginScreen>
                       hint: 'ادخل رقم الجوال',
                       icon: Icons.phone_android_rounded,
                       controller: _phoneController,
-                      keyboardType: TextInputType.phone,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(9),
+                        TextInputFormatter.withFunction((oldValue, newValue) {
+                          final text = newValue.text;
+                          if (text.isNotEmpty && !text.startsWith('7')) {
+                            return oldValue;
+                          }
+                          return newValue;
+                        }),
+                      ],
                     )),
                     const SizedBox(height: 12),
 
@@ -533,6 +579,7 @@ class _StarLoginScreenState extends State<StarLoginScreen>
     TextInputType keyboardType = TextInputType.text,
     bool obscureText = false,
     Widget? trailing,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     return Container(
       height: 68,
@@ -567,6 +614,7 @@ class _StarLoginScreenState extends State<StarLoginScreen>
                     controller: controller,
                     keyboardType: keyboardType,
                     obscureText: obscureText,
+                    inputFormatters: inputFormatters,
                     textAlign: TextAlign.right,
                     textDirection: TextDirection.rtl,
                     style: StarTheme.font(

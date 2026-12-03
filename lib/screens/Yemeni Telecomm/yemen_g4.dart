@@ -272,15 +272,8 @@ class YemenG4TabView extends StatelessWidget {
                               padding: const EdgeInsets.symmetric(horizontal: 12),
                               child: Row(
                                 children: [
-                                  if (amountController.text.isNotEmpty)
-                                    GestureDetector(
-                                      onTap: () => amountController.clear(),
-                                      child: const Icon(
-                                        Icons.cancel,
-                                        color: Color(0xFFD32F2F),
-                                        size: 20,
-                                      ),
-                                    ),
+                                  Icon(Icons.monetization_on_outlined, color: primaryColor, size: 22),
+                                  const SizedBox(width: 8),
                                   Expanded(
                                     child: TextField(
                                       controller: amountController,
@@ -306,7 +299,18 @@ class YemenG4TabView extends StatelessWidget {
                                     ),
                                   ),
                                   const SizedBox(width: 8),
-                                  Icon(Icons.monetization_on_outlined, color: primaryColor, size: 22),
+                                  GestureDetector(
+                                    onTap: () {
+                                      if (amountController.text.isNotEmpty) {
+                                        amountController.clear();
+                                      }
+                                    },
+                                    child: const Icon(
+                                      Icons.cancel,
+                                      color: Color(0xFFD32F2F),
+                                      size: 20,
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
@@ -396,7 +400,7 @@ class YemenG4TabView extends StatelessWidget {
                       GridView.builder(
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
-                        itemCount: kYemen4GOffers.length,
+                        itemCount: getDynamicYemen4GOffers().length,
                         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: 3,
                           crossAxisSpacing: 10,
@@ -404,7 +408,7 @@ class YemenG4TabView extends StatelessWidget {
                           childAspectRatio: 0.72,
                         ),
                         itemBuilder: (_, i) {
-                          final pkg = kYemen4GOffers[i];
+                          final pkg = getDynamicYemen4GOffers()[i];
                           return FouriPopUpCard(
                             key: ValueKey('yem4g_offer_${animKey}_$i'),
                             index: i,
@@ -622,15 +626,8 @@ class YemenG4TabView extends StatelessWidget {
                               padding: const EdgeInsets.symmetric(horizontal: 12),
                               child: Row(
                                 children: [
-                                  if (amountController.text.isNotEmpty)
-                                    GestureDetector(
-                                      onTap: () => amountController.clear(),
-                                      child: const Icon(
-                                        Icons.cancel,
-                                        color: Color(0xFFD32F2F),
-                                        size: 20,
-                                      ),
-                                    ),
+                                  Icon(Icons.monetization_on_outlined, color: primaryColor, size: 22),
+                                  const SizedBox(width: 8),
                                   Expanded(
                                     child: TextField(
                                       controller: amountController,
@@ -656,7 +653,18 @@ class YemenG4TabView extends StatelessWidget {
                                     ),
                                   ),
                                   const SizedBox(width: 8),
-                                  Icon(Icons.monetization_on_outlined, color: primaryColor, size: 22),
+                                  GestureDetector(
+                                    onTap: () {
+                                      if (amountController.text.isNotEmpty) {
+                                        amountController.clear();
+                                      }
+                                    },
+                                    child: const Icon(
+                                      Icons.cancel,
+                                      color: Color(0xFFD32F2F),
+                                      size: 20,
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),

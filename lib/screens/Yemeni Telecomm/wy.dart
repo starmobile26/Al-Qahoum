@@ -137,19 +137,9 @@ class _WyTabViewState extends State<WyTabView> {
                                   const EdgeInsets.symmetric(horizontal: 12),
                               child: Row(
                                 children: [
-                                  if (widget.amountController.text.isNotEmpty)
-                                    GestureDetector(
-                                      onTap: () {
-                                        setState(() {
-                                          widget.amountController.clear();
-                                        });
-                                      },
-                                      child: const Icon(
-                                        Icons.cancel,
-                                        color: Color(0xFFD32F2F),
-                                        size: 20,
-                                      ),
-                                    ),
+                                  Icon(Icons.monetization_on_outlined,
+                                      color: widget.primaryColor, size: 22),
+                                  const SizedBox(width: 8),
                                   Expanded(
                                     child: TextField(
                                       controller: widget.amountController,
@@ -175,8 +165,20 @@ class _WyTabViewState extends State<WyTabView> {
                                     ),
                                   ),
                                   const SizedBox(width: 8),
-                                  Icon(Icons.monetization_on_outlined,
-                                      color: widget.primaryColor, size: 22),
+                                  GestureDetector(
+                                    onTap: () {
+                                      if (widget.amountController.text.isNotEmpty) {
+                                        setState(() {
+                                          widget.amountController.clear();
+                                        });
+                                      }
+                                    },
+                                    child: const Icon(
+                                      Icons.cancel,
+                                      color: Color(0xFFD32F2F),
+                                      size: 20,
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
@@ -255,7 +257,7 @@ class _WyTabViewState extends State<WyTabView> {
             padding: const EdgeInsets.only(bottom: 24),
             child: Column(
               children: [
-                ...kWhyCategories.asMap().entries.map((entry) {
+                ...getDynamicWhyCategories().asMap().entries.map((entry) {
                   final catIndex = entry.key;
                   final cat = entry.value;
 
@@ -344,16 +346,26 @@ class _WyTabViewState extends State<WyTabView> {
                       child: SizedBox(
                         width: 24,
                         height: 24,
-                        child: Image.asset(
-                          imageAsset,
-                          fit: BoxFit.contain,
-                          cacheWidth: 60,
-                          cacheHeight: 60,
-                          errorBuilder: (_, __, ___) => const Icon(
-                            Icons.grid_view_rounded,
-                            color: Color(0xFF8161F2),
-                            size: 18,
-                          ),
+                        child: (imageAsset.startsWith('http://') ||
+                                imageAsset.startsWith('https://'))
+                            ? Image.network(
+                                imageAsset,
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, __, ___) => Image.asset(
+                                  'assets/images/y.png',
+                                  fit: BoxFit.contain,
+                                ),
+                              )
+                            : Image.asset(
+                                imageAsset,
+                                fit: BoxFit.contain,
+                                cacheWidth: 60,
+                                cacheHeight: 60,
+                                errorBuilder: (_, __, ___) => const Icon(
+                                  Icons.grid_view_rounded,
+                                  color: Color(0xFF8161F2),
+                                  size: 18,
+                                ),
                         ),
                       ),
                     ),
