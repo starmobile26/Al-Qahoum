@@ -52,6 +52,5 @@ android/app/build/
 android/build/
 
 # Standalone sub-repositories
-/Control Panel/
 /donlood/
 /alqahoum-webhook/
