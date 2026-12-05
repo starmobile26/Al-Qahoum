@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -19,8 +20,10 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 
     if (title.trim().isNotEmpty || body.trim().isNotEmpty) {
       final localPlugin = FlutterLocalNotificationsPlugin();
-      const androidSettings = AndroidInitializationSettings('@drawable/ic_notification');
-      await localPlugin.initialize(const InitializationSettings(android: androidSettings));
+      const androidSettings =
+          AndroidInitializationSettings('@drawable/ic_notification');
+      await localPlugin
+          .initialize(const InitializationSettings(android: androidSettings));
 
       final tag = message.data['tag']?.toString() ?? 'alqahoum_broadcast';
       final rawTransId = message.data['transid']?.toString() ?? '';
@@ -70,6 +73,97 @@ class NotificationService {
     await initLocalNotifications();
     await initFCM();
     startBroadcastListener();
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid != null && uid.isNotEmpty) {
+      unawaited(migrateLegacyPersonalNotifications(uid));
+    }
+  }
+
+  Future<void> migrateLegacyPersonalNotifications(String uid) async {
+    if (uid.isEmpty) return;
+
+    try {
+      final legacyRef =
+          _firestore.collection('users').doc(uid).collection('notifications');
+      final snapshot = await legacyRef.get();
+      final targetRef = legacyRef.doc(uid);
+      final targetSnap = await targetRef.get();
+
+      final merged = <Map<String, dynamic>>[];
+      final legacyDocs = <DocumentSnapshot<Map<String, dynamic>>>[];
+
+      if (targetSnap.exists) {
+        final raw = targetSnap.data()?['notifications'] as List? ?? [];
+        for (final item in raw) {
+          if (item is Map) {
+            merged.add(Map<String, dynamic>.from(item));
+          }
+        }
+      }
+
+      for (final doc in snapshot.docs) {
+        if (doc.id == uid) continue;
+        legacyDocs.add(doc);
+        final data = doc.data();
+        String legacyCreatedAt;
+        final createdAt = data['createdAt'];
+        if (createdAt is Timestamp) {
+          legacyCreatedAt = createdAt.toDate().toIso8601String();
+        } else if (createdAt is DateTime) {
+          legacyCreatedAt = createdAt.toIso8601String();
+        } else {
+          legacyCreatedAt =
+              createdAt?.toString() ?? DateTime.now().toIso8601String();
+        }
+        merged.add({
+          'id': data['id']?.toString() ?? 'n_${doc.id}',
+          'title': data['title']?.toString() ?? 'إشعار',
+          'body': data['body']?.toString() ?? '',
+          'type': data['type']?.toString() ?? 'info',
+          'isRead': data['isRead'] == true,
+          'createdAt': legacyCreatedAt,
+          if (data['data'] is Map)
+            'data': Map<String, dynamic>.from(data['data'] as Map),
+        });
+      }
+
+      if (merged.isEmpty) return;
+
+      merged.sort((a, b) {
+        final da = DateTime.tryParse(a['createdAt'].toString()) ??
+            DateTime.fromMillisecondsSinceEpoch(0);
+        final db = DateTime.tryParse(b['createdAt'].toString()) ??
+            DateTime.fromMillisecondsSinceEpoch(0);
+        return db.compareTo(da);
+      });
+
+      final seen = <String>{};
+      final deduplicated = <Map<String, dynamic>>[];
+      for (final item in merged) {
+        final key = '${item['title']}|${item['body']}|${item['createdAt']}';
+        if (seen.add(key)) deduplicated.add(item);
+      }
+      if (deduplicated.length > 35) {
+        deduplicated.removeRange(35, deduplicated.length);
+      }
+
+      final unreadCount =
+          deduplicated.where((item) => item['isRead'] != true).length;
+      await targetRef.set({
+        'userId': uid,
+        'notifications': deduplicated,
+        'unreadCount': unreadCount,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+
+      final batch = _firestore.batch();
+      for (final doc in legacyDocs) {
+        batch.delete(doc.reference);
+      }
+      await batch.commit();
+    } catch (e) {
+      debugPrint('Error migrating legacy personal notifications: $e');
+    }
   }
 
   void startBroadcastListener() {
@@ -118,8 +212,8 @@ class NotificationService {
       await _localNotifPlugin.initialize(initSettings);
 
       if (Platform.isAndroid) {
-        final androidPlugin = _localNotifPlugin
-            .resolvePlatformSpecificImplementation<
+        final androidPlugin =
+            _localNotifPlugin.resolvePlatformSpecificImplementation<
                 AndroidFlutterLocalNotificationsPlugin>();
         if (androidPlugin != null) {
           const channel = AndroidNotificationChannel(
@@ -238,7 +332,8 @@ class NotificationService {
       );
 
       final notifDetails = NotificationDetails(android: androidDetails);
-      final notifId = id ?? (1000 + (DateTime.now().millisecondsSinceEpoch % 9000));
+      final notifId =
+          id ?? (1000 + (DateTime.now().millisecondsSinceEpoch % 9000));
       await _localNotifPlugin.show(
         notifId,
         title.trim(),
@@ -255,8 +350,8 @@ class NotificationService {
     try {
       await initAll();
       if (Platform.isAndroid) {
-        final androidPlugin = _localNotifPlugin
-            .resolvePlatformSpecificImplementation<
+        final androidPlugin =
+            _localNotifPlugin.resolvePlatformSpecificImplementation<
                 AndroidFlutterLocalNotificationsPlugin>();
         await androidPlugin?.requestNotificationsPermission();
 
@@ -273,13 +368,22 @@ class NotificationService {
     }
   }
 
-  Stream<DocumentSnapshot<Map<String, dynamic>>?> watchPersonalNotifications(String uid) {
+  Stream<DocumentSnapshot<Map<String, dynamic>>?> watchPersonalNotifications(
+      String uid) {
     if (uid.isEmpty) return Stream.value(null);
-    return _firestore.collection('users').doc(uid).collection('notifications').doc(uid).snapshots();
+    return _firestore
+        .collection('users')
+        .doc(uid)
+        .collection('notifications')
+        .doc(uid)
+        .snapshots();
   }
 
   Stream<DocumentSnapshot<Map<String, dynamic>>?> watchGeneralNotifications() {
-    return _firestore.collection('app_notifications').doc('broadcast').snapshots();
+    return _firestore
+        .collection('app_notifications')
+        .doc('broadcast')
+        .snapshots();
   }
 
   Future<void> sendPersonalNotification(
@@ -291,11 +395,15 @@ class NotificationService {
   }) async {
     if (uid.isEmpty) return;
     try {
-    if (type == 'payment' || type == 'card') {
-      return;
-    }
+      if (type == 'payment' || type == 'card') {
+        return;
+      }
 
-    final docRef = _firestore.collection('users').doc(uid).collection('notifications').doc(uid);
+      final docRef = _firestore
+          .collection('users')
+          .doc(uid)
+          .collection('notifications')
+          .doc(uid);
       final snap = await docRef.get();
 
       final List<Map<String, dynamic>> list = [];
@@ -341,7 +449,11 @@ class NotificationService {
   Future<void> markAllAsRead(String uid) async {
     if (uid.isEmpty) return;
     try {
-      final docRef = _firestore.collection('users').doc(uid).collection('notifications').doc(uid);
+      final docRef = _firestore
+          .collection('users')
+          .doc(uid)
+          .collection('notifications')
+          .doc(uid);
       final snap = await docRef.get();
       if (!snap.exists) return;
 
@@ -361,7 +473,6 @@ class NotificationService {
       debugPrint('Error marking notifications read: $e');
     }
   }
-
 
   Future<void> notifyDeviceApprovalRequest(
     String uid, {
@@ -425,13 +536,19 @@ class NotificationService {
       return;
     }
 
-    final amountText = amount != null && amount > 0 ? ' بمبلغ $amount ريال' : '';
+    final amountText =
+        amount != null && amount > 0 ? ' بمبلغ $amount ريال' : '';
     await sendPersonalNotification(
       uid,
       title: 'اكتمال عملية سداد',
-      body: 'تم اكتمال وتنفيذ عمليتك المعلقة بنجاح (الخدمة: $serviceName$amountText - رقم العملية: $operationId).',
+      body:
+          'تم اكتمال وتنفيذ عمليتك المعلقة بنجاح (الخدمة: $serviceName$amountText - رقم العملية: $operationId).',
       type: 'operation_success',
-      data: {'operationId': operationId, 'serviceName': serviceName, if (amount != null) 'amount': amount},
+      data: {
+        'operationId': operationId,
+        'serviceName': serviceName,
+        if (amount != null) 'amount': amount
+      },
     );
   }
 
@@ -445,9 +562,15 @@ class NotificationService {
     await sendPersonalNotification(
       uid,
       title: 'تعذر تنفيذ العملية واسترجاع الرصيد',
-      body: 'تعذر تنفيذ عمليتك رقم $operationId (الخدمة: $serviceName) - السبب: $reason. تم استرجاع مبلغ $amount ريال وإضافته إلى رصيدك.',
+      body:
+          'تعذر تنفيذ عمليتك رقم $operationId (الخدمة: $serviceName) - السبب: $reason. تم استرجاع مبلغ $amount ريال وإضافته إلى رصيدك.',
       type: 'operation_failed',
-      data: {'operationId': operationId, 'serviceName': serviceName, 'amount': amount, 'reason': reason},
+      data: {
+        'operationId': operationId,
+        'serviceName': serviceName,
+        'amount': amount,
+        'reason': reason
+      },
     );
   }
 
@@ -459,7 +582,8 @@ class NotificationService {
     await sendPersonalNotification(
       uid,
       title: 'استلام طلب إيداع',
-      body: 'تم استلام طلب تغذية حسابك بمبلغ $amount ريال عبر $bankName وهو قيد المراجعة لدى الإدارة.',
+      body:
+          'تم استلام طلب تغذية حسابك بمبلغ $amount ريال عبر $bankName وهو قيد المراجعة لدى الإدارة.',
       type: 'deposit_received',
       data: {'amount': amount, 'bank': bankName},
     );
